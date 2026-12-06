@@ -29,7 +29,6 @@ class ShuchonaAppBar extends ConsumerWidget implements PreferredSizeWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final locale = ref.watch(localeProvider);
     final isDark = ref.watch(highContrastDarkProvider);
-    final isAdmin = ref.watch(adminRoleProvider);
     final s = AppStrings(locale);
 
     return AppBar(
@@ -91,88 +90,30 @@ class ShuchonaAppBar extends ConsumerWidget implements PreferredSizeWidget {
             color: isDark ? AppColors.darkAccentBlue : AppColors.primaryTeal,
           ),
         ),
-        // Role Switcher (Community User <-> NGO / Admin Impact Dashboard)
+        // Quick Navigation Menu
         PopupMenuButton<String>(
           tooltip: s.tr('আরও সেবা', 'More services'),
           icon: Icon(
-            isAdmin
-                ? Icons.admin_panel_settings_rounded
-                : Icons.more_vert_rounded,
-            color: isAdmin
-                ? AppColors.secondaryEmerald
-                : (isDark
-                      ? AppColors.darkTextPrimary
-                      : AppColors.lightTextPrimary),
+            Icons.more_vert_rounded,
+            color: isDark
+                ? AppColors.darkTextPrimary
+                : AppColors.lightTextPrimary,
           ),
           onSelected: (value) {
             final currentPath = GoRouterState.of(context).uri.path;
-            if (value == 'toggle_admin') {
-              if (currentPath == '/admin' || isAdmin) {
-                ref.read(adminRoleProvider.notifier).state = false;
-                if (context.canPop() && currentPath == '/admin') {
-                  context.pop();
-                } else {
-                  context.go('/home');
-                }
-              } else {
-                ref.read(adminRoleProvider.notifier).state = true;
-                context.push('/admin');
-              }
-            } else if (value == 'find_care') {
+            if (value == 'find_care') {
               if (currentPath != '/care') {
                 context.push('/care');
-              }
-            } else if (value == 'leaderboard') {
-              if (currentPath != '/leaderboard') {
-                context.push('/leaderboard');
               }
             } else if (value == 'wellness') {
               if (currentPath != '/wellness') {
                 context.push('/wellness');
               }
             } else if (value == 'onboarding') {
-              ref.read(adminRoleProvider.notifier).state = false;
               ref.read(userSessionProvider.notifier).signOutToOnboarding();
             }
           },
           itemBuilder: (context) => [
-            PopupMenuItem(
-              value: 'toggle_admin',
-              child: Row(
-                children: [
-                  Icon(
-                    isAdmin
-                        ? Icons.person_outline_rounded
-                        : Icons.analytics_rounded,
-                    color: isDark
-                        ? AppColors.darkAccentBlue
-                        : AppColors.primaryTeal,
-                  ),
-                  const SizedBox(width: 10),
-                  Flexible(
-                    child: Text(
-                      isAdmin ? s.communityUserView : s.adminDashboardView,
-                      style: const TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            PopupMenuItem(
-              value: 'leaderboard',
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.emoji_events_rounded,
-                    color: AppColors.cautionAmber,
-                  ),
-                  const SizedBox(width: 10),
-                  Flexible(
-                    child: Text(s.tr('অভ্যাস লিডারবোর্ড', 'Habit Leaderboard')),
-                  ),
-                ],
-              ),
-            ),
             PopupMenuItem(
               value: 'wellness',
               child: Row(

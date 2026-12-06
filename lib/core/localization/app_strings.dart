@@ -60,14 +60,9 @@ class AppStrings {
   String get call16263 => tr('১৬২৬৩ কল করুন', 'Call 16263');
   String get findClinic => tr('নিকটস্থ ক্লিনিক খুঁজুন', 'Find Clinic');
 
-  // Role Switcher
-  String get communityUserView =>
-      tr('কমিউনিটি ব্যবহারকারী', 'Community User View');
-  String get adminDashboardView =>
-      tr('এনজিও / অ্যাডমিন ড্যাশবোর্ড', 'NGO / Admin Impact Dashboard');
   String get zeroPiiBadge => tr(
-    'কোনো ব্যক্তিগত তথ্য (PII) সংরক্ষিত নয় — সব পরিচয় ডিভাইসেই মুছে ফেলা হয়।',
-    'Zero PII Stored — All Identifiers Stripped On-Device Before Aggregation.',
+    'কোনো ব্যক্তিগত তথ্য (PII) বাইরে পাঠানো হয় না — সব তথ্য আপনার ডিভাইসেই সুরক্ষিত থাকে।',
+    'Zero PII Shared — Your personal health data stays protected on your device.',
   );
 
   // Bangla digit conversion helper

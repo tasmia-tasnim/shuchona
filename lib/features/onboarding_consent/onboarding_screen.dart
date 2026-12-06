@@ -119,8 +119,8 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         session.isAuthenticated && !session.hasGivenInformedConsent;
 
     final consentSpeechText = s.tr(
-      'সূচনায় স্বাগতম। আপনার ব্যক্তিগত তথ্য আমাদের কাছে সম্পূর্ণ নিরাপদ। আপনার কোনো স্বাস্থ্য তথ্য, অভ্যাস বা লিডারবোর্ডের নাম কখনো অন্য কাউকে দেখানো হয় না। সব পরিচয় আপনার ফোনেই গোপন রাখা হয় এবং এনজিও বিশ্লেষণে কোনো ব্যক্তিগত পরিচয় পাঠানো হয় না। সূচনা শুধুমাত্র প্রাথমিক স্বাস্থ্য তথ্য দেয়, কোনো ডাক্তারি চিকিৎসা নয়। আপনি রাজি থাকলে নিচের সম্মতি বাটনে চাপ দিন।',
-      'Welcome to SHUCHONA. Your health data stays private and protected. Your real name is never shown on the Habit Leaderboard, and all personal identifiers are stripped on your phone before anonymous community analytics. SHUCHONA provides educational AI guidance only, not medical diagnoses. Tap I Agree and Continue if you consent.',
+      'সূচনায় স্বাগতম। আপনার ব্যক্তিগত তথ্য আমাদের কাছে সম্পূর্ণ নিরাপদ। আপনার কোনো স্বাস্থ্য তথ্য বা অভ্যাস কখনো অন্য কাউকে দেখানো হয় না — সব তথ্য আপনার ফোনেই গোপন রাখা হয়। সূচনা শুধুমাত্র প্রাথমিক স্বাস্থ্য তথ্য দেয়, কোনো ডাক্তারি চিকিৎসা নয়। আপনি রাজি থাকলে নিচের সম্মতি বাটনে চাপ দিন।',
+      'Welcome to SHUCHONA. Your health data stays private and protected on your device and is never shared with anyone. SHUCHONA provides educational AI guidance only, not medical diagnoses. Tap I Agree and Continue if you consent.',
     );
 
     if (showingConsent && !_autoPlayedConsent) {
@@ -483,25 +483,25 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         ),
         const SizedBox(height: 16),
 
-        // 4 Clear Privacy Pillars
+        // Clear Privacy Pillars
         _ConsentBulletCard(
           icon: Icons.lock_person_rounded,
           title: s.tr('ব্যক্তিগত পরিচয় সম্পূর্ণ গোপন', '100% Private Identity'),
           body: s.tr(
-            'অভ্যাস লিডারবোর্ডে আপনার আসল নাম নয় — শুধু ফুল/প্রকৃতির ছদ্মনাম দেখাবে। আপনার কোনো সংবেদনশীল অভ্যাস অন্য কেউ দেখবে না।',
-            'Your real name never appears on the Habit Leaderboard — only your chosen floral/nature pseudonym. Private habits stay strictly private.',
+            'আপনার ব্যক্তিগত স্বাস্থ্য তথ্য ও অভ্যাসগুলো শুধু আপনার ফোনেই গোপন ও সুরক্ষিত থাকে।',
+            'Your personal health logs and daily habits stay private and protected on your device.',
           ),
         ),
         const SizedBox(height: 10),
         _ConsentBulletCard(
           icon: Icons.no_accounts_rounded,
           title: s.tr(
-            'ডিভাইসেই পরিচয় মুছে ফেলা হয় (Zero PII)',
-            'Zero-PII On-Device Stripping',
+            'ডিভাইসেই ব্যক্তিগত তথ্য সুরক্ষিত (Zero PII)',
+            'On-Device Privacy Protection',
           ),
           body: s.tr(
-            'জনস্বাস্থ্য বা এনজিও ড্যাশবোর্ডে শুধু সমষ্টিগত (নামহীন) পরিসংখ্যান যায় — কোনো ফোন নম্বর বা ব্যক্তিগত পরিচয় পাঠানো হয় না।',
-            'All personal identifiers are stripped on-device before contributing anonymous regional statistics to NGO/public health analytics.',
+            'আপনার নাম, ফোন নম্বর বা ব্যক্তিগত পরিচয় কোনো তৃতীয় পক্ষের সাথে শেয়ার করা হয় না।',
+            'Your name, phone number, and personal identifiers are never shared with third parties.',
           ),
         ),
         const SizedBox(height: 10),

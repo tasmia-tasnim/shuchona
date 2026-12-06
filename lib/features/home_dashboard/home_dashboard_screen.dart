@@ -214,16 +214,6 @@ class HomeDashboardScreen extends ConsumerWidget {
                 onTap: () => context.push('/habits'),
               ),
               _ServiceCard(
-                icon: Icons.emoji_events_rounded,
-                accent: AppColors.cautionAmber,
-                title: s.tr('দলের অগ্রগতি', 'Group progress'),
-                subtitle: s.tr(
-                  'দলের সাপ্তাহিক অগ্রগতি দেখুন',
-                  'See your group’s weekly progress',
-                ),
-                onTap: () => context.push('/leaderboard'),
-              ),
-              _ServiceCard(
                 icon: Icons.self_improvement_rounded,
                 accent: AppColors.indigoSoft,
                 title: s.tr('মানসিক স্বাস্থ্য', 'Mental Wellness'),
@@ -245,19 +235,6 @@ class HomeDashboardScreen extends ConsumerWidget {
                   'Find a clinic or set a medicine reminder',
                 ),
                 onTap: () => context.push('/care'),
-              ),
-              _ServiceCard(
-                icon: Icons.analytics_rounded,
-                accent: AppColors.primaryTealDark,
-                title: s.tr('এনজিও প্রতিবেদন', 'NGO reports'),
-                subtitle: s.tr(
-                  'এলাকার স্বাস্থ্যসেবার পরিসংখ্যান',
-                  'View anonymized community health statistics',
-                ),
-                onTap: () {
-                  ref.read(adminRoleProvider.notifier).state = true;
-                  context.push('/admin');
-                },
               ),
             ],
           ),

@@ -17,6 +17,9 @@ abstract final class AppConstants {
     'openai/gpt-oss-20b',
   ];
 
+  /// Groq multimodal vision model used for reading ANY prescription photo
+  static const String groqVisionModel = 'qwen/qwen3.8-27b';
+
   /// Passed via: flutter run --dart-define=GEMINI_API_KEY=your_key
   static const String geminiApiKey = String.fromEnvironment(
     'GEMINI_API_KEY',
@@ -73,7 +76,7 @@ abstract final class AppConstants {
     'Unknown',
   ];
 
-  /// Privacy-safe floral & nature avatars for the Habit Improvement Leaderboard
+  /// Privacy-safe floral & nature avatars for user profiles
   static const List<Map<String, String>> natureAvatars = [
     {'id': 'shapla', 'emoji': '🪷', 'bn': 'শাপলা ফুল', 'en': 'Water Lily'},
     {'id': 'kodom', 'emoji': '🌼', 'bn': 'কদম ফুল', 'en': 'Kodom Blossom'},

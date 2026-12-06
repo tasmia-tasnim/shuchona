@@ -197,9 +197,9 @@ final personalizedGuidanceProvider = Provider<PersonalizedNudge>((ref) {
       titleBn: 'আজকের বাকি অভ্যাস: ${firstMissed.titleBn}',
       titleEn: 'Keep Your Streak Alive: ${firstMissed.titleEn}',
       bodyBn:
-          'আপনার ${_toBnDigits(firstMissed.streakDays)} দিনের ধারাবাহিকতা বজায় রাখতে এখনই "${firstMissed.titleBn}" সম্পন্ন করুন এবং স্বনির্ভর দলের লিডারবোর্ডে +১৫ XP অর্জন করুন!',
+          'আপনার ${_toBnDigits(firstMissed.streakDays)} দিনের ধারাবাহিকতা বজায় রাখতে এখনই "${firstMissed.titleBn}" সম্পন্ন করুন!',
       bodyEn:
-          'Protect your ${firstMissed.streakDays}-day streak by checking in "${firstMissed.titleEn}" now and earning +15 Weekly Improvement XP!',
+          'Protect your ${firstMissed.streakDays}-day streak by checking in "${firstMissed.titleEn}" now!',
       actionRoute: '/habits',
       actionLabelBn: 'অভ্যাস চেক-ইন করুন',
       actionLabelEn: 'Check In Habit',
@@ -212,13 +212,13 @@ final personalizedGuidanceProvider = Provider<PersonalizedNudge>((ref) {
     titleBn: 'দারুণ ধারাবাহিকতা! আজ সব অভ্যাস সম্পন্ন',
     titleEn: 'Amazing Consistency! All Habits Completed Today',
     bodyBn:
-        'আপনার মুড ও অভ্যাস দুটিই চমৎকার অবস্থায় আছে। আপনার স্বনির্ভর দলের (SHG) লিডারবোর্ডে আপনার উন্নতির অবস্থান দেখুন।',
+        'আপনার মুড ও অভ্যাস দুটিই চমৎকার অবস্থায় আছে। এভাবেই প্রতিদিন নিজের যত্ন নিন।',
     bodyEn:
-        'Your mood and daily streaks are both thriving today. Check your Weekly Improvement XP rank in your SHG circle!',
-    actionRoute: '/leaderboard',
-    actionLabelBn: 'লিডারবোর্ড দেখুন',
-    actionLabelEn: 'View Leaderboard',
-    emoji: '🏆',
+        'Your mood and daily streaks are both thriving today. Keep taking great care of yourself!',
+    actionRoute: '/habits',
+    actionLabelBn: 'অভ্যাসগুলো দেখুন',
+    actionLabelEn: 'View Habits',
+    emoji: '🌿',
   );
 });
 

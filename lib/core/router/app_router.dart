@@ -4,13 +4,11 @@ import 'package:go_router/go_router.dart';
 import 'package:shuchona/core/offline_sync/app_state_providers.dart';
 import 'package:shuchona/core/tts_stt/voice_service.dart';
 import 'package:shuchona/core/widgets/main_shell_scaffold.dart';
-import 'package:shuchona/features/admin_dashboard/admin_dashboard_screen.dart';
 import 'package:shuchona/features/blood_alert/blood_alert_screen.dart';
 import 'package:shuchona/features/craving_sos/craving_sos_modal.dart';
 import 'package:shuchona/features/find_care/find_care_screen.dart';
 import 'package:shuchona/features/habit_tracker/habit_tracker_screen.dart';
 import 'package:shuchona/features/home_dashboard/home_dashboard_screen.dart';
-import 'package:shuchona/features/leaderboard/leaderboard_screen.dart';
 import 'package:shuchona/features/mental_wellness/mental_wellness_screen.dart';
 import 'package:shuchona/features/onboarding_consent/onboarding_screen.dart';
 import 'package:shuchona/features/prescribe_safe/prescribe_safe_screen.dart';
@@ -249,14 +247,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             _slidePage(state: state, child: const HabitTrackerScreen()),
       ),
 
-      // Module 9: Privacy-Safe Habit Improvement Leaderboard
-      GoRoute(
-        path: '/leaderboard',
-        parentNavigatorKey: _rootNavigatorKey,
-        pageBuilder: (context, state) =>
-            _slidePage(state: state, child: const LeaderboardScreen()),
-      ),
-
       // Module 11: One-Tap Craving & Crisis Support Full-Screen Modal
       GoRoute(
         path: '/craving-sos',
@@ -289,32 +279,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           );
         },
       ),
-
-      // Module 18: Privacy-Preserving NGO / Admin Impact Dashboard
-      GoRoute(
-        path: '/admin',
-        parentNavigatorKey: _rootNavigatorKey,
-        pageBuilder: (context, state) =>
-            _fadePage(state: state, child: const AdminDashboardScreen()),
-      ),
     ],
   );
 
-  // Keep adminRoleProvider strictly synchronized with the active route
-  // (including Android hardware Back button pops!).
-  void syncAdminFlag() {
-    final location = router.routerDelegate.currentConfiguration.uri.path;
-    final onAdmin = location == '/admin';
-    if (ref.read(adminRoleProvider) != onAdmin) {
-      Future<void>.microtask(() {
-        ref.read(adminRoleProvider.notifier).state = onAdmin;
-      });
-    }
-  }
-
-  router.routerDelegate.addListener(syncAdminFlag);
   ref.onDispose(() {
-    router.routerDelegate.removeListener(syncAdminFlag);
     refreshNotifier.dispose();
     router.dispose();
   });

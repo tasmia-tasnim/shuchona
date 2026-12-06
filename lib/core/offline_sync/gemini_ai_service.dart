@@ -6,7 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:shuchona/core/constants/app_constants.dart';
 import 'package:shuchona/core/constants/clinical_prompts.dart';
 import 'package:shuchona/core/localization/app_locale.dart';
-import 'package:shuchona/core/seed_data/sample_prescriptions.dart';
+import 'package:shuchona/features/prescribe_safe/prescribe_safe_models.dart';
 
 /// Lightweight conversation turn passed to the AI chat model for multi-turn memory.
 class ChatTurn {
@@ -222,22 +222,149 @@ class GeminiAiService {
     return text.trim();
   }
 
-  /// Multimodal Vision OCR for real camera/gallery prescription images.
-  /// If GEMINI_API_KEY is configured and online, calls Gemini Vision with
-  /// structured JSON extraction; otherwise runs a safe local DGDA parser fallback.
+  /// Detects image MIME type from raw file magic bytes so JPEG, PNG, and WebP
+  /// camera photos or screenshots all work seamlessly with Vision AI.
+  String _detectImageMimeType(Uint8List bytes) {
+    if (bytes.length >= 4 &&
+        bytes[0] == 0x89 &&
+        bytes[1] == 0x50 &&
+        bytes[2] == 0x4E &&
+        bytes[3] == 0x47) {
+      return 'image/png';
+    }
+    if (bytes.length >= 12 &&
+        bytes[0] == 0x52 &&
+        bytes[1] == 0x49 &&
+        bytes[2] == 0x46 &&
+        bytes[3] == 0x46 &&
+        bytes[8] == 0x57 &&
+        bytes[9] == 0x45 &&
+        bytes[10] == 0x42 &&
+        bytes[11] == 0x50) {
+      return 'image/webp';
+    }
+    return 'image/jpeg';
+  }
+
+  /// Multimodal Vision OCR for ANY uploaded camera/gallery prescription photo.
+  /// Primary: Live Groq Vision (`qwen/qwen3.8-27b`) using the same GROQ_API_KEY.
+  /// Secondary: Live Gemini Vision if GEMINI_API_KEY is configured.
+  /// Never returns fake/dummy prescriptions if reading fails.
   Future<({
     String doctorName,
     String clinicName,
     String patientInfo,
     String clinicalNotes,
+    String overallSummaryBn,
+    String overallSummaryEn,
     List<RawExtractedMed> items,
     bool usedLiveVisionApi,
+    String? errorMessageBn,
+    String? errorMessageEn,
   })> extractPrescriptionFromImage({
     required Uint8List imageBytes,
     required bool isOnline,
   }) async {
     await loadLocalApiKeys();
-    if (hasGeminiApiKey && isOnline) {
+
+    if (!isOnline) {
+      return (
+        doctorName: '',
+        clinicName: '',
+        patientInfo: '',
+        clinicalNotes: '',
+        overallSummaryBn: '',
+        overallSummaryEn: '',
+        items: const <RawExtractedMed>[],
+        usedLiveVisionApi: false,
+        errorMessageBn:
+            'প্রেসক্রিপশন ছবি পড়ার জন্য ইন্টারনেট সংযোগ প্রয়োজন। অফলাইন মোড বন্ধ করে আবার চেষ্টা করুন।',
+        errorMessageEn:
+            'Internet connection is needed to read a prescription photo. Turn off offline mode and try again.',
+      );
+    }
+
+    if (!hasApiKey) {
+      return (
+        doctorName: '',
+        clinicName: '',
+        patientInfo: '',
+        clinicalNotes: '',
+        overallSummaryBn: '',
+        overallSummaryEn: '',
+        items: const <RawExtractedMed>[],
+        usedLiveVisionApi: false,
+        errorMessageBn:
+            'AI API কী পাওয়া যায়নি। অনুগ্রহ করে লোকাল কনফিগ যাচাই করুন।',
+        errorMessageEn:
+            'AI API key is not configured. Please check your local configuration.',
+      );
+    }
+
+    final mimeType = _detectImageMimeType(imageBytes);
+
+    // 1. Primary: Live Groq Vision (`qwen/qwen3.8-27b`)
+    if (hasGroqApiKey) {
+      try {
+        final dataUrl = 'data:$mimeType;base64,${base64Encode(imageBytes)}';
+        final payload = <String, dynamic>{
+          'model': AppConstants.groqVisionModel,
+          'temperature': 0.2,
+          'max_completion_tokens': 2400,
+          'messages': [
+            {
+              'role': 'user',
+              'content': [
+                {
+                  'type': 'text',
+                  'text': ClinicalPrompts.prescriptionVisionPrompt,
+                },
+                {
+                  'type': 'image_url',
+                  'image_url': {'url': dataUrl},
+                },
+              ],
+            },
+          ],
+        };
+
+        final response = await http
+            .post(
+              Uri.parse(AppConstants.groqChatEndpoint),
+              headers: {
+                'Authorization': 'Bearer $_effectiveGroqKey',
+                'Content-Type': 'application/json; charset=utf-8',
+              },
+              body: utf8.encode(jsonEncode(payload)),
+            )
+            .timeout(const Duration(seconds: 45));
+
+        if (response.statusCode == 200) {
+          final decoded = jsonDecode(utf8.decode(response.bodyBytes))
+              as Map<String, dynamic>;
+          final choices = decoded['choices'] as List<dynamic>?;
+          if (choices != null && choices.isNotEmpty) {
+            final msg =
+                (choices.first as Map<String, dynamic>)['message']
+                    as Map<String, dynamic>?;
+            final rawContent = (msg?['content'] as String? ?? '').trim();
+            final parsed = _parsePrescriptionJson(rawContent);
+            if (parsed != null) {
+              return parsed;
+            }
+          }
+        } else {
+          debugPrint(
+            'SHUCHONA Groq Vision HTTP ${response.statusCode}: ${utf8.decode(response.bodyBytes)}',
+          );
+        }
+      } catch (e) {
+        debugPrint('SHUCHONA Groq Vision error: $e');
+      }
+    }
+
+    // 2. Secondary: Live Gemini Vision (if configured)
+    if (hasGeminiApiKey) {
       try {
         final model = GenerativeModel(
           model: AppConstants.geminiModel,
@@ -246,57 +373,126 @@ class GeminiAiService {
         final response = await model.generateContent([
           Content.multi([
             TextPart(ClinicalPrompts.prescriptionVisionPrompt),
-            DataPart('image/jpeg', imageBytes),
+            DataPart(mimeType, imageBytes),
           ]),
         ]);
         final raw = response.text?.trim() ?? '';
-        final jsonStart = raw.indexOf('{');
-        final jsonEnd = raw.lastIndexOf('}');
-        if (jsonStart != -1 && jsonEnd > jsonStart) {
-          final parsed = jsonDecode(raw.substring(jsonStart, jsonEnd + 1))
-              as Map<String, dynamic>;
-          final itemsJson = (parsed['items'] as List<dynamic>? ?? []);
-          final items = itemsJson.map((e) {
-            final m = e as Map<String, dynamic>;
-            return RawExtractedMed(
-              brandName: (m['brandName'] as String? ?? 'Unknown').trim(),
-              dosageForm: (m['dosageForm'] as String? ?? 'Tab').trim(),
-              strength: (m['strength'] as String? ?? '').trim(),
-              scheduleCode: (m['scheduleCode'] as String? ?? '1+0+1').trim(),
-              mealInstruction:
-                  (m['mealInstruction'] as String? ?? 'after_meal').trim(),
-              durationDays: (m['durationDays'] as num?)?.toInt() ?? 7,
-              ocrConfidence: (m['ocrConfidence'] as num?)?.toDouble() ?? 0.78,
-            );
-          }).toList();
-
-          if (items.isNotEmpty) {
-            return (
-              doctorName:
-                  parsed['doctorName'] as String? ?? 'Verified Prescription',
-              clinicName: parsed['clinicName'] as String? ?? 'Bangladesh Clinic',
-              patientInfo: parsed['patientInfo'] as String? ?? 'Patient Rx',
-              clinicalNotes: parsed['clinicalNotes'] as String? ?? '',
-              items: items,
-              usedLiveVisionApi: true,
-            );
-          }
+        final parsed = _parsePrescriptionJson(raw);
+        if (parsed != null) {
+          return parsed;
         }
       } catch (e) {
-        debugPrint('SHUCHONA Vision OCR fallback triggered: $e');
+        debugPrint('SHUCHONA Gemini Vision error: $e');
       }
     }
 
-    // Safe Offline Vision Fallback: returns conservative confidence-gated result
-    // so captured images always demonstrate the full DGDA/DIMS + Pharmacist Gate pipeline.
-    final fallbackSample = SamplePrescriptionsSeed.presets.first;
     return (
-      doctorName: fallbackSample.doctorName,
-      clinicName: fallbackSample.clinicName,
-      patientInfo: fallbackSample.patientInfo,
-      clinicalNotes: fallbackSample.clinicalNotes,
-      items: fallbackSample.rawItems,
+      doctorName: '',
+      clinicName: '',
+      patientInfo: '',
+      clinicalNotes: '',
+      overallSummaryBn: '',
+      overallSummaryEn: '',
+      items: const <RawExtractedMed>[],
       usedLiveVisionApi: false,
+      errorMessageBn:
+          'ছবিটি থেকে ওষুধের নাম পড়া যায়নি। অনুগ্রহ করে ভালো আলোয় প্রেসক্রিপশনের পরিষ্কার ছবি তুলে আবার চেষ্টা করুন।',
+      errorMessageEn:
+          'Could not read medicines from this image. Please take a clearer, well-lit photo of the prescription and try again.',
+    );
+  }
+
+  ({
+    String doctorName,
+    String clinicName,
+    String patientInfo,
+    String clinicalNotes,
+    String overallSummaryBn,
+    String overallSummaryEn,
+    List<RawExtractedMed> items,
+    bool usedLiveVisionApi,
+    String? errorMessageBn,
+    String? errorMessageEn,
+  })? _parsePrescriptionJson(String rawText) {
+    final cleaned = rawText.replaceAll(
+      RegExp(r'<think>[\s\S]*?</think>', caseSensitive: false),
+      '',
+    );
+    final jsonStart = cleaned.indexOf('{');
+    final jsonEnd = cleaned.lastIndexOf('}');
+    if (jsonStart == -1 || jsonEnd <= jsonStart) return null;
+
+    final parsed =
+        jsonDecode(cleaned.substring(jsonStart, jsonEnd + 1))
+            as Map<String, dynamic>;
+    final isRx = parsed['isPrescription'] as bool? ?? true;
+    final itemsJson = (parsed['items'] as List<dynamic>? ?? []);
+
+    if (!isRx || itemsJson.isEmpty) {
+      return (
+        doctorName: '',
+        clinicName: '',
+        patientInfo: '',
+        clinicalNotes: '',
+        overallSummaryBn: '',
+        overallSummaryEn: '',
+        items: const <RawExtractedMed>[],
+        usedLiveVisionApi: true,
+        errorMessageBn:
+            'এই ছবিতে কোনো প্রেসক্রিপশন বা ওষুধের নাম পাওয়া যায়নি। অনুগ্রহ করে প্রেসক্রিপশনের পরিষ্কার ছবি আপলোড করুন।',
+        errorMessageEn:
+            'No prescription or readable medicine names were found in this photo. Please upload a clear photo of a prescription.',
+      );
+    }
+
+    final items = itemsJson
+        .whereType<Map<String, dynamic>>()
+        .map((m) {
+          final brand = (m['brandName'] as String? ?? '').trim();
+          if (brand.isEmpty) return null;
+          return RawExtractedMed(
+            brandName: brand,
+            genericName: (m['genericName'] as String? ?? '').trim(),
+            dosageForm: (m['dosageForm'] as String? ?? 'Tab').trim(),
+            strength: (m['strength'] as String? ?? '').trim(),
+            scheduleCode: (m['scheduleCode'] as String? ?? '1+0+1').trim(),
+            mealInstruction:
+                (m['mealInstruction'] as String? ?? 'after_meal').trim(),
+            durationDays: (m['durationDays'] as num?)?.toInt() ?? 0,
+            durationTextBn: _cleanAiText(m['durationTextBn'] as String? ?? ''),
+            durationTextEn: _cleanAiText(m['durationTextEn'] as String? ?? ''),
+            basicDescriptionBn:
+                _cleanAiText(m['basicDescriptionBn'] as String? ?? ''),
+            basicDescriptionEn:
+                _cleanAiText(m['basicDescriptionEn'] as String? ?? ''),
+            specialInstructionsBn:
+                _cleanAiText(m['specialInstructionsBn'] as String? ?? ''),
+            specialInstructionsEn:
+                _cleanAiText(m['specialInstructionsEn'] as String? ?? ''),
+            ocrConfidence: (m['ocrConfidence'] as num?)?.toDouble() ?? 0.88,
+          );
+        })
+        .whereType<RawExtractedMed>()
+        .toList();
+
+    if (items.isEmpty) return null;
+
+    return (
+      doctorName:
+          (parsed['doctorName'] as String? ?? '').trim().isNotEmpty
+              ? (parsed['doctorName'] as String).trim()
+              : 'Prescription',
+      clinicName: (parsed['clinicName'] as String? ?? '').trim(),
+      patientInfo: (parsed['patientInfo'] as String? ?? '').trim(),
+      clinicalNotes: _cleanAiText(parsed['clinicalNotes'] as String? ?? ''),
+      overallSummaryBn:
+          _cleanAiText(parsed['overallSummaryBn'] as String? ?? ''),
+      overallSummaryEn:
+          _cleanAiText(parsed['overallSummaryEn'] as String? ?? ''),
+      items: items,
+      usedLiveVisionApi: true,
+      errorMessageBn: null,
+      errorMessageEn: null,
     );
   }
 

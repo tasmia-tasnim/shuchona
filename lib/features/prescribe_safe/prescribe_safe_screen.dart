@@ -5,7 +5,6 @@ import 'package:image_picker/image_picker.dart';
 import 'package:shuchona/core/localization/app_strings.dart';
 import 'package:shuchona/core/offline_sync/app_state_providers.dart';
 import 'package:shuchona/core/seed_data/ddi_matrix.dart';
-import 'package:shuchona/core/seed_data/sample_prescriptions.dart';
 import 'package:shuchona/core/theme/app_colors.dart';
 import 'package:shuchona/core/tts_stt/tts_listen_button.dart';
 import 'package:shuchona/core/tts_stt/voice_service.dart';
@@ -17,9 +16,9 @@ import 'package:shuchona/core/widgets/shuchona_app_bar.dart';
 import 'package:shuchona/features/prescribe_safe/prescribe_safe_models.dart';
 import 'package:shuchona/features/prescribe_safe/prescribe_safe_provider.dart';
 
-/// Module 7: PrescribeSafe BD — Handwritten Prescription Scanner, Confidence Gate (<85%),
-/// Deterministic DDI & Duplicate Ingredient Guard, DGDA/DIMS Generic Price Arbitrage (BDT ৳),
-/// and One-Tap Bangla Voice Dosage Scheduler.
+/// Module 7: PrescribeSafe AI — Reads ANY uploaded prescription photo using live
+/// Vision AI, explains what each medicine is for, how many days & when to take it,
+/// checks drug interactions & confidence (<85%), and sets voice dosage alarms.
 class PrescribeSafeScreen extends ConsumerStatefulWidget {
   const PrescribeSafeScreen({super.key});
 
@@ -35,7 +34,7 @@ class _PrescribeSafeScreenState extends ConsumerState<PrescribeSafeScreen> {
     try {
       final file = await _picker.pickImage(
         source: source,
-        imageQuality: 85,
+        imageQuality: 88,
         maxWidth: 1600,
       );
       if (file == null) return;
@@ -43,16 +42,18 @@ class _PrescribeSafeScreenState extends ConsumerState<PrescribeSafeScreen> {
       final result = await ref
           .read(prescribeSafeProvider.notifier)
           .analyzeCapturedImage(bytes);
-      _speakQuickSummary(result);
-    } catch (e) {
+      if (result != null) {
+        _speakQuickSummary(result);
+      }
+    } catch (_) {
       if (!mounted) return;
       final s = AppStrings(ref.read(localeProvider));
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
             s.tr(
-              'ক্যামেরা চালু হয়নি — নিচের বাস্তব নমুনা প্রেসক্রিপশন দিয়ে ১ ট্যাপে পরীক্ষা করুন।',
-              'Camera unavailable on this device — tap one of the bundled Bangladeshi prescriptions below.',
+              'ক্যামেরা বা গ্যালারি খোলা যায়নি। অনুগ্রহ করে অনুমতি যাচাই করে আবার চেষ্টা করুন।',
+              'Could not open camera or gallery. Please check permissions and try again.',
             ),
           ),
         ),
@@ -60,19 +61,13 @@ class _PrescribeSafeScreenState extends ConsumerState<PrescribeSafeScreen> {
     }
   }
 
-  Future<void> _runSamplePreset(SamplePrescriptionPreset preset) async {
-    final result = await ref
-        .read(prescribeSafeProvider.notifier)
-        .analyzeSamplePreset(preset);
-    _speakQuickSummary(result);
-  }
-
   void _speakQuickSummary(PrescriptionAnalysisResult result) {
     final locale = ref.read(localeProvider);
     final s = AppStrings(locale);
+    final aiOverview = s.tr(result.overallSummaryBn, result.overallSummaryEn);
     final summary = locale.isBangla
-        ? 'প্রেসক্রিপশন বিশ্লেষণ সম্পন্ন। মোট ${s.formatDigits(result.items.length.toString())}টি ওষুধ পাওয়া গেছে। ${result.ddiAlerts.isNotEmpty ? "সতর্কতা: ${s.formatDigits(result.ddiAlerts.length.toString())}টি গুরুত্বপূর্ণ ওষুধ বিক্রিয়া বা দ্বৈত উপাদান পাওয়া গেছে। " : ""}ডিজিডিএ জেনেরিক ওষুধে প্রায় ${s.formatDigits(result.overallSavingsPercent.toString())} শতাংশ বা ${s.formatTaka(result.totalSavingsBdt)} সাশ্রয় সম্ভব।'
-        : 'Prescription decoded. Found ${result.items.length} medicines. ${result.ddiAlerts.isNotEmpty ? "Warning: ${result.ddiAlerts.length} drug interaction or duplicate ingredient alert found. " : ""}DGDA generic equivalents can save ${result.overallSavingsPercent}% or ${result.totalSavingsBdt.round()} Taka.';
+        ? 'প্রেসক্রিপশন পড়া সম্পন্ন হয়েছে। মোট ${s.formatDigits(result.items.length.toString())}টি ওষুধ পাওয়া গেছে। ${aiOverview.isNotEmpty ? "$aiOverview " : ""}${result.ddiAlerts.isNotEmpty ? "সতর্কতা: ${s.formatDigits(result.ddiAlerts.length.toString())}টি গুরুত্বপূর্ণ ওষুধ বিক্রিয়া বা দ্বৈত উপাদান পাওয়া গেছে।" : ""}'
+        : 'Prescription analyzed. Found ${result.items.length} medicines. ${aiOverview.isNotEmpty ? "$aiOverview " : ""}${result.ddiAlerts.isNotEmpty ? "Warning: ${result.ddiAlerts.length} drug interaction or duplicate ingredient alert found." : ""}';
 
     ref
         .read(voiceControllerProvider.notifier)
@@ -86,31 +81,42 @@ class _PrescribeSafeScreenState extends ConsumerState<PrescribeSafeScreen> {
     if (!mounted) return;
     final locale = ref.read(localeProvider);
     final s = AppStrings(locale);
-    final msg = s.tr(
-      'সফল! $countটি বাংলা ভয়েস ওষুধের অ্যালার্ম সেট করা হয়েছে। যেমন: "সকালের ওষুধ খাওয়ার সময় হয়েছে — ১টি ট্যাবলেট খাওয়ার পরে"।',
-      'Scheduled $count spoken Bangla & English voice dosage reminders! Example: "Time for your morning dose — 1 tablet after meals".',
-    );
+    final msg = count > 0
+        ? s.tr(
+            'সফল! ${s.formatDigits(count.toString())}টি বাংলা ভয়েস ওষুধের অ্যালার্ম সেট করা হয়েছে।',
+            'Scheduled $count spoken Bangla & English voice dosage reminders!',
+          )
+        : s.tr(
+            'অস্পষ্ট ওষুধগুলো ফার্মাসিস্টের সাথে যাচাই না করা পর্যন্ত অ্যালার্ম সেট করা হয়নি।',
+            'Alarms were skipped for low-confidence medicines until verified with a pharmacist.',
+          );
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        backgroundColor: AppColors.secondaryEmeraldDark,
+        backgroundColor: count > 0
+            ? AppColors.secondaryEmeraldDark
+            : AppColors.cautionAmberDark,
         content: Text(msg, style: const TextStyle(fontWeight: FontWeight.w700)),
-        action: SnackBarAction(
-          label: s.tr('অ্যালার্ম দেখুন', 'View Alarms'),
-          textColor: Colors.white,
-          onPressed: () => context.push('/care?tab=alarms'),
-        ),
+        action: count > 0
+            ? SnackBarAction(
+                label: s.tr('অ্যালার্ম দেখুন', 'View Alarms'),
+                textColor: Colors.white,
+                onPressed: () => context.push('/care?tab=alarms'),
+              )
+            : null,
       ),
     );
-    await ref
-        .read(voiceControllerProvider.notifier)
-        .speak(
-          s.tr(
-            'ওষুধের অ্যালার্ম সেট হয়েছে। সকালের ওষুধ খাওয়ার সময় হয়েছে — ১টি ট্যাবলেট খাওয়ার পরে।',
-            'Dosage alarms scheduled. Time for your morning medicine — take 1 tablet after meals.',
-          ),
-          locale: locale,
-          tag: 'alarm_confirm',
-        );
+    if (count > 0) {
+      await ref
+          .read(voiceControllerProvider.notifier)
+          .speak(
+            s.tr(
+              'ওষুধের অ্যালার্ম সেট হয়েছে।',
+              'Dosage alarms have been scheduled.',
+            ),
+            locale: locale,
+            tag: 'alarm_confirm',
+          );
+    }
   }
 
   @override
@@ -127,7 +133,18 @@ class _PrescribeSafeScreenState extends ConsumerState<PrescribeSafeScreen> {
     );
 
     return Scaffold(
-      appBar: ShuchonaAppBar(title: s.tr('প্রেসক্রিপশন', 'Prescription')),
+      appBar: ShuchonaAppBar(
+        title: s.tr('প্রেসক্রিপশন', 'Prescription'),
+        extraActions: [
+          if (state.currentResult != null)
+            IconButton(
+              tooltip: s.tr('নতুন প্রেসক্রিপশন', 'Scan another'),
+              onPressed: () =>
+                  ref.read(prescribeSafeProvider.notifier).clearResult(),
+              icon: const Icon(Icons.refresh_rounded),
+            ),
+        ],
+      ),
       body: ListView(
         padding: EdgeInsets.fromLTRB(gutter, 16, gutter, 24),
         children: [
@@ -163,16 +180,16 @@ class _PrescribeSafeScreenState extends ConsumerState<PrescribeSafeScreen> {
                         children: [
                           Text(
                             s.tr(
-                              'প্রেসক্রিপশনের ছবি দিন',
-                              'Add a photo of your prescription',
+                              'যেকোনো প্রেসক্রিপশনের ছবি দিন',
+                              'Upload any prescription photo',
                             ),
                             style: Theme.of(context).textTheme.titleLarge,
                           ),
                           const SizedBox(height: 2),
                           Text(
                             s.tr(
-                              'ওষুধের নাম ও খরচ দেখুন। লেখা অস্পষ্ট হলে ফার্মাসিস্টের সাহায্য নিন।',
-                              'See medicine names and costs. Ask a pharmacist if the writing is unclear.',
+                              'AI ওষুধগুলোর নাম, কী কাজে লাগে, কত দিন ও কীভাবে খাবেন তা সহজ ভাষায় বুঝিয়ে দেবে।',
+                              'AI reads your medicines, explains what each is for, how many days to take them, and dosage instructions.',
                             ),
                             style: Theme.of(context).textTheme.bodySmall,
                           ),
@@ -198,7 +215,9 @@ class _PrescribeSafeScreenState extends ConsumerState<PrescribeSafeScreen> {
                           ? null
                           : () => _captureImage(ImageSource.gallery),
                       icon: const Icon(Icons.photo_library_rounded, size: 22),
-                      label: Text(s.tr('ফোন থেকে ছবি নিন', 'Choose a photo')),
+                      label: Text(
+                        s.tr('ফোন থেকে ছবি আপলোড করুন', 'Upload from gallery'),
+                      ),
                     ),
                   ],
                 ),
@@ -225,72 +244,6 @@ class _PrescribeSafeScreenState extends ConsumerState<PrescribeSafeScreen> {
           ),
           const SizedBox(height: 16),
 
-          // One-Tap Realistic Bangladeshi Sample Prescriptions (For Instant Stage Demo!)
-          Text(
-            s.tr(
-              'এক ট্যাপে নমুনা বাংলাদেশি প্রেসক্রিপশন পরীক্ষা করুন',
-              'One-Tap Realistic Bangladeshi Prescription Samples',
-            ),
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: SamplePrescriptionsSeed.presets.map((preset) {
-              return Expanded(
-                child: Padding(
-                  padding: EdgeInsets.only(
-                    right: preset == SamplePrescriptionsSeed.presets.first
-                        ? 8
-                        : 0,
-                    left: preset == SamplePrescriptionsSeed.presets.last
-                        ? 8
-                        : 0,
-                  ),
-                  child: AccessibleCard(
-                    onTap: state.isAnalyzing
-                        ? null
-                        : () => _runSamplePreset(preset),
-                    padding: const EdgeInsets.all(10),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(12),
-                          child: AspectRatio(
-                            aspectRatio: 1.15,
-                            child: Image.asset(
-                              preset.assetPath,
-                              fit: BoxFit.cover,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          s.tr(preset.titleBn, preset.titleEn),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(
-                            context,
-                          ).textTheme.labelLarge?.copyWith(fontSize: 13),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          s.tr(preset.subtitleBn, preset.subtitleEn),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(
-                            context,
-                          ).textTheme.bodySmall?.copyWith(fontSize: 11.5),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              );
-            }).toList(),
-          ),
-          const SizedBox(height: 18),
-
           // Analyzing Spinner
           if (state.isAnalyzing)
             AccessibleCard(
@@ -301,8 +254,8 @@ class _PrescribeSafeScreenState extends ConsumerState<PrescribeSafeScreen> {
                   const SizedBox(height: 14),
                   Text(
                     s.tr(
-                      'Vision OCR + DGDA/DIMS ডেটাবেজ + DDI সুরক্ষা বিশ্লেষণ চলছে...',
-                      'Running Vision OCR + DGDA/DIMS RAG + Deterministic DDI Guard...',
+                      'AI প্রেসক্রিপশন পড়ছে — ওষুধের নাম, পরিচিতি ও খাওয়ার নিয়ম বের করা হচ্ছে...',
+                      'AI is reading your prescription — extracting medicines, descriptions, duration & dosage...',
                     ),
                     textAlign: TextAlign.center,
                     style: Theme.of(context).textTheme.titleSmall,
@@ -310,7 +263,40 @@ class _PrescribeSafeScreenState extends ConsumerState<PrescribeSafeScreen> {
                 ],
               ),
             )
-          else if (state.currentResult != null) ...[
+          else if (state.hasError) ...[
+            AccessibleCard(
+              backgroundColor: isDark
+                  ? AppColors.darkCautionBg
+                  : AppColors.cautionAmberLight,
+              borderColor: AppColors.cautionAmber,
+              borderWidth: 1.5,
+              padding: const EdgeInsets.all(16),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(
+                    Icons.error_outline_rounded,
+                    color: AppColors.cautionAmberDark,
+                    size: 26,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      s.tr(
+                        state.errorMessageBn ?? '',
+                        state.errorMessageEn ?? '',
+                      ),
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+            const MandatoryDisclaimerBanner(),
+          ] else if (state.currentResult != null) ...[
             _buildAnalysisReport(
               context,
               state.currentResult!,
@@ -320,6 +306,31 @@ class _PrescribeSafeScreenState extends ConsumerState<PrescribeSafeScreen> {
               isDark,
             ),
           ] else ...[
+            // Helpful guidance card when no prescription has been uploaded yet
+            AccessibleCard(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    s.tr(
+                      'ভালো ফলাফলের জন্য টিপস',
+                      'Tips for best prescription reading',
+                    ),
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    s.tr(
+                      '• ভালো আলোয় পুরো প্রেসক্রিপশনটি পরিষ্কারভাবে তুলুন।\n• যেকোনো হাতে লেখা বা প্রিন্ট করা প্রেসক্রিপশন আপলোড করতে পারবেন।\n• প্রতিটি ওষুধের পরিচিতি, কত দিন খেতে হবে ও খাওয়ার নিয়ম বাংলা ও ইংরেজিতে দেখাবে।',
+                      '• Take a clear, well-lit photo showing the full prescription.\n• Works with any handwritten or printed prescription.\n• Shows what each medicine is for, how many days to take it, and dosage details in Bangla & English.',
+                    ),
+                    style: Theme.of(context).textTheme.bodyMedium,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
             const MandatoryDisclaimerBanner(),
           ],
         ],
@@ -335,73 +346,101 @@ class _PrescribeSafeScreenState extends ConsumerState<PrescribeSafeScreen> {
     Color primary,
     bool isDark,
   ) {
+    final overviewText = s.tr(result.overallSummaryBn, result.overallSummaryEn);
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // 1. Prescription Preview Header
+        // 1. Prescription Preview Header & AI Overview
         AccessibleCard(
           padding: const EdgeInsets.all(14),
-          child: Row(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (result.capturedImageBytes != null ||
-                  result.assetImagePath != null)
-                GestureDetector(
-                  onTap: () => _showFullPrescriptionDialog(context, result),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(12),
-                    child: SizedBox(
-                      width: 74,
-                      height: 92,
-                      child: result.capturedImageBytes != null
-                          ? Image.memory(
-                              result.capturedImageBytes!,
-                              fit: BoxFit.cover,
-                            )
-                          : Image.asset(
-                              result.assetImagePath!,
-                              fit: BoxFit.cover,
-                            ),
+              Row(
+                children: [
+                  if (result.capturedImageBytes != null) ...[
+                    GestureDetector(
+                      onTap: () => _showFullPrescriptionDialog(context, result),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(12),
+                        child: SizedBox(
+                          width: 74,
+                          height: 92,
+                          child: Image.memory(
+                            result.capturedImageBytes!,
+                            fit: BoxFit.cover,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                  ],
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        SeverityBadge(
+                          label: s.tr(
+                            'সূচনা AI প্রেসক্রিপশন বিশ্লেষণ',
+                            'SHUCHONA AI Prescription Reader',
+                          ),
+                          tone: BadgeTone.clinicalTeal,
+                          icon: Icons.verified_rounded,
+                        ),
+                        const SizedBox(height: 6),
+                        if (result.doctorName.isNotEmpty)
+                          Text(
+                            result.doctorName,
+                            style: Theme.of(context).textTheme.titleSmall
+                                ?.copyWith(fontWeight: FontWeight.w800),
+                          ),
+                        if (result.clinicName.isNotEmpty)
+                          Text(
+                            result.clinicName,
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        if (result.patientInfo.isNotEmpty)
+                          Text(
+                            result.patientInfo,
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(fontWeight: FontWeight.w700),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              if (overviewText.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                const Divider(height: 1),
+                const SizedBox(height: 10),
+                Text(
+                  overviewText,
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+              if (result.clinicalNotes.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: isDark
+                        ? AppColors.darkCardElevated
+                        : AppColors.lightCanvas,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    '${s.tr("ডাক্তারের নোট / পরামর্শ", "Doctor Notes")}: ${result.clinicalNotes}',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    SeverityBadge(
-                      label: result.usedLiveVisionApi
-                          ? s.tr(
-                              'Gemini Vision + DGDA RAG',
-                              'Gemini Vision + DGDA RAG',
-                            )
-                          : s.tr(
-                              'অফলাইন DGDA/DIMS ভিশন পাইপলাইন',
-                              'Offline DGDA/DIMS Pipeline',
-                            ),
-                      tone: BadgeTone.clinicalTeal,
-                      icon: Icons.verified_rounded,
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      result.doctorName,
-                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    Text(
-                      result.clinicName,
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                    Text(
-                      result.patientInfo,
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+              ],
             ],
           ),
         ),
@@ -429,115 +468,15 @@ class _PrescribeSafeScreenState extends ConsumerState<PrescribeSafeScreen> {
           const SizedBox(height: 6),
         ],
 
-        // 3. Generic Price Savings Summary Card (BDT ৳ + %)
-        AccessibleCard(
-          backgroundColor: isDark
-              ? AppColors.darkEmeraldBg
-              : AppColors.secondaryEmeraldLight,
-          borderColor: AppColors.secondaryEmerald.withValues(alpha: 0.6),
-          borderWidth: 1.5,
-          padding: const EdgeInsets.all(18),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  ProgressRing(
-                    progress: (result.overallSavingsPercent / 100).clamp(
-                      0.05,
-                      1.0,
-                    ),
-                    centerText:
-                        '${s.formatDigits(result.overallSavingsPercent.toString())}%',
-                    subtitle: s.tr('সাশ্রয়', 'Saved'),
-                    size: 76,
-                    color: AppColors.secondaryEmerald,
-                  ),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        SeverityBadge(
-                          label: s.tr(
-                            'DGDA অনুমোদিত জেনেরিক সাশ্রয়',
-                            'DGDA Generic Price Savings',
-                          ),
-                          tone: BadgeTone.emeraldSafe,
-                          icon: Icons.savings_rounded,
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          s.tr(
-                            'মোট সাশ্রয়: ${s.formatTaka(result.totalSavingsBdt)}',
-                            'Total Savings: ${s.formatTaka(result.totalSavingsBdt)}',
-                          ),
-                          style: Theme.of(context).textTheme.headlineSmall
-                              ?.copyWith(
-                                color: isDark
-                                    ? const Color(0xFF6EE7B7)
-                                    : AppColors.secondaryEmeraldDark,
-                                fontWeight: FontWeight.w900,
-                              ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          s.tr(
-                            'ব্র্যান্ডেড মূল্য: ${s.formatTaka(result.totalBrandCostBdt)}  →  জেনেরিক: ${s.formatTaka(result.totalGenericCostBdt)}',
-                            'Branded: ${s.formatTaka(result.totalBrandCostBdt)}  →  Generic: ${s.formatTaka(result.totalGenericCostBdt)}',
-                          ),
-                          style: Theme.of(context).textTheme.bodyMedium
-                              ?.copyWith(fontWeight: FontWeight.w700),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: FilledButton.icon(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: AppColors.secondaryEmeraldDark,
-                        foregroundColor: Colors.white,
-                      ),
-                      onPressed: _scheduleAllVoiceAlarms,
-                      icon: Icon(
-                        alarmsScheduled
-                            ? Icons.alarm_on_rounded
-                            : Icons.notifications_active_rounded,
-                      ),
-                      label: Text(
-                        alarmsScheduled
-                            ? s.tr(
-                                'বাংলা ভয়েস অ্যালার্ম চালু আছে',
-                                'Voice Dosage Alarms Active',
-                              )
-                            : s.tr(
-                                'এক ট্যাপে বাংলা ভয়েস অ্যালার্ম সেট করুন',
-                                'Set Bangla Voice Dosage Alarms',
-                              ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 18),
-
-        // 4. Decoded Medications List (with <85% Amber Confidence Gate & TTS on every card!)
+        // 3. Decoded Medications List (Basic Description -> Duration & Dosage -> Optional Generic Savings)
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Expanded(
               child: Text(
                 s.tr(
-                  'ওষুধের বিস্তারিত ও খাওয়ার নিয়ম (${s.formatDigits(result.items.length.toString())})',
-                  'Decoded Medicines & Dosage (${result.items.length})',
+                  'ওষুধের পরিচিতি ও খাওয়ার নিয়ম (${s.formatDigits(result.items.length.toString())})',
+                  'Medicines, Descriptions & Duration (${result.items.length})',
                 ),
                 style: Theme.of(context).textTheme.titleLarge,
               ),
@@ -565,7 +504,84 @@ class _PrescribeSafeScreenState extends ConsumerState<PrescribeSafeScreen> {
             ),
           ),
         ),
-        const SizedBox(height: 8),
+
+        // 4. Generic Price Savings Summary Card (shown when DGDA savings exist) + Voice Alarms CTA
+        if (result.totalSavingsBdt > 0) ...[
+          const SizedBox(height: 4),
+          AccessibleCard(
+            backgroundColor: isDark
+                ? AppColors.darkEmeraldBg
+                : AppColors.secondaryEmeraldLight,
+            borderColor: AppColors.secondaryEmerald.withValues(alpha: 0.6),
+            borderWidth: 1.5,
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    ProgressRing(
+                      progress: (result.overallSavingsPercent / 100).clamp(
+                        0.05,
+                        1.0,
+                      ),
+                      centerText:
+                          '${s.formatDigits(result.overallSavingsPercent.toString())}%',
+                      subtitle: s.tr('সাশ্রয়', 'Saved'),
+                      size: 76,
+                      color: AppColors.secondaryEmerald,
+                    ),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          SeverityBadge(
+                            label: s.tr(
+                              'DGDA অনুমোদিত জেনেরিক সাশ্রয়',
+                              'DGDA Generic Price Savings',
+                            ),
+                            tone: BadgeTone.emeraldSafe,
+                            icon: Icons.savings_rounded,
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            s.tr(
+                              'মোট সাশ্রয়: ${s.formatTaka(result.totalSavingsBdt)}',
+                              'Total Savings: ${s.formatTaka(result.totalSavingsBdt)}',
+                            ),
+                            style: Theme.of(context).textTheme.headlineSmall
+                                ?.copyWith(
+                                  color: isDark
+                                      ? const Color(0xFF6EE7B7)
+                                      : AppColors.secondaryEmeraldDark,
+                                  fontWeight: FontWeight.w900,
+                                ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            s.tr(
+                              'ব্র্যান্ডেড মূল্য: ${s.formatTaka(result.totalBrandCostBdt)}  →  জেনেরিক: ${s.formatTaka(result.totalGenericCostBdt)}',
+                              'Branded: ${s.formatTaka(result.totalBrandCostBdt)}  →  Generic: ${s.formatTaka(result.totalGenericCostBdt)}',
+                            ),
+                            style: Theme.of(context).textTheme.bodyMedium
+                                ?.copyWith(fontWeight: FontWeight.w700),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                _buildAlarmButton(alarmsScheduled, s),
+              ],
+            ),
+          ),
+        ] else ...[
+          const SizedBox(height: 4),
+          _buildAlarmButton(alarmsScheduled, s),
+        ],
+        const SizedBox(height: 14),
 
         // 5. Pinned Pharmacist-in-the-Loop & Clinical Disclaimer
         const MandatoryDisclaimerBanner(),
@@ -573,10 +589,40 @@ class _PrescribeSafeScreenState extends ConsumerState<PrescribeSafeScreen> {
     );
   }
 
+  Widget _buildAlarmButton(bool alarmsScheduled, AppStrings s) {
+    return SizedBox(
+      width: double.infinity,
+      child: FilledButton.icon(
+        style: FilledButton.styleFrom(
+          backgroundColor: AppColors.secondaryEmeraldDark,
+          foregroundColor: Colors.white,
+        ),
+        onPressed: _scheduleAllVoiceAlarms,
+        icon: Icon(
+          alarmsScheduled
+              ? Icons.alarm_on_rounded
+              : Icons.notifications_active_rounded,
+        ),
+        label: Text(
+          alarmsScheduled
+              ? s.tr(
+                  'বাংলা ভয়েস অ্যালার্ম চালু আছে',
+                  'Voice Dosage Alarms Active',
+                )
+              : s.tr(
+                  'এক ট্যাপে বাংলা ভয়েস অ্যালার্ম সেট করুন',
+                  'Set Bangla Voice Dosage Alarms',
+                ),
+        ),
+      ),
+    );
+  }
+
   void _showFullPrescriptionDialog(
     BuildContext context,
     PrescriptionAnalysisResult result,
   ) {
+    if (result.capturedImageBytes == null) return;
     showDialog<void>(
       context: context,
       builder: (_) => Dialog(
@@ -586,9 +632,7 @@ class _PrescribeSafeScreenState extends ConsumerState<PrescribeSafeScreen> {
           child: Stack(
             children: [
               InteractiveViewer(
-                child: result.capturedImageBytes != null
-                    ? Image.memory(result.capturedImageBytes!)
-                    : Image.asset(result.assetImagePath!),
+                child: Image.memory(result.capturedImageBytes!),
               ),
               Positioned(
                 top: 8,
@@ -707,14 +751,31 @@ class _DecodedMedCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final lowConf = item.needsPharmacistVerification;
     final confPct = (item.ocrConfidence * 100).round();
+    final basicDesc = s.tr(item.basicDescriptionBn, item.basicDescriptionEn);
     final dosageText = s.tr(item.dosageInstructionBn, item.dosageInstructionEn);
+    final specialNote = s.tr(
+      item.specialInstructionsBn,
+      item.specialInstructionsEn,
+    );
+
+    final daysBadgeLabel = item.durationDays > 0
+        ? s.tr(
+            '${s.formatDigits(item.durationDays.toString())} দিন',
+            '${item.durationDays} days',
+          )
+        : s.tr('নির্দেশ অনুযায়ী', 'As directed');
 
     final fullSpeech = lowConf
         ? s.tr(
-            'সতর্কতা: ${item.rawBrandName} ওষুধটির হাতের লেখা অস্পষ্ট, কনফিডেন্স $confPct শতাংশ। খাওয়ার আগে অবশ্যই স্থানীয় ফার্মাসিস্টের সাথে যাচাই করুন।',
-            'Caution: Handwriting for ${item.rawBrandName} has $confPct% OCR confidence. Please verify with a local pharmacist before taking.',
+            'সতর্কতা: ${item.rawBrandName} ওষুধটির হাতের লেখা অস্পষ্ট। খাওয়ার আগে অবশ্যই ফার্মাসিস্ট বা ডাক্তারের সাথে যাচাই করুন। $basicDesc $dosageText',
+            'Caution: Handwriting for ${item.rawBrandName} is unclear. Please verify with a pharmacist before taking. $basicDesc $dosageText',
           )
-        : '$dosageText ${item.matchedDrug != null ? s.tr(item.matchedDrug!.purposeBn, item.matchedDrug!.purposeEn) : ""}${item.cheaperGeneric != null ? s.tr(" এর সাশ্রয়ী ডিজিডিএ জেনেরিক বিকল্প হলো ${item.cheaperGeneric!.brandName}, প্রতি পিস ${s.formatTaka(item.cheaperGeneric!.unitPriceBdt)}।", " Cheaper DGDA generic equivalent: ${item.cheaperGeneric!.brandName} at ${s.formatTaka(item.cheaperGeneric!.unitPriceBdt)} per unit.") : ""}';
+        : '${item.rawBrandName}। $basicDesc $dosageText${specialNote.isNotEmpty ? " $specialNote" : ""}';
+
+    final subtitleParts = <String>[
+      if (item.genericName.isNotEmpty) item.genericName,
+      if (item.matchedDrug != null) item.matchedDrug!.manufacturer,
+    ];
 
     return AccessibleCard(
       backgroundColor: lowConf
@@ -735,14 +796,15 @@ class _DecodedMedCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      '${item.dosageForm}. ${item.rawBrandName} ${item.strength}',
+                      '${item.dosageForm}. ${item.rawBrandName} ${item.strength}'
+                          .trim(),
                       style: Theme.of(context).textTheme.titleMedium?.copyWith(
                         fontWeight: FontWeight.w900,
                       ),
                     ),
-                    if (item.matchedDrug != null)
+                    if (subtitleParts.isNotEmpty)
                       Text(
-                        '${item.matchedDrug!.genericName} • ${item.matchedDrug!.manufacturer}',
+                        subtitleParts.join(' • '),
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
                   ],
@@ -784,8 +846,8 @@ class _DecodedMedCard extends StatelessWidget {
                   Expanded(
                     child: Text(
                       s.tr(
-                        'স্থানীয় ফার্মাসিস্টের সাথে যাচাই করুন (Verify with Local Pharmacist) — হাতের লেখা ৮৫%-এর কম নিশ্চিত, অনুমান করা হয়নি।',
-                        'Verify with Local Pharmacist — OCR confidence is below 85%. SHUCHONA will never guess ambiguous handwriting.',
+                        'স্থানীয় ফার্মাসিস্টের সাথে যাচাই করুন — হাতের লেখা কিছুটা অস্পষ্ট।',
+                        'Verify with Local Pharmacist — handwriting confidence is below 85%.',
                       ),
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
                         color: Colors.white,
@@ -798,9 +860,56 @@ class _DecodedMedCard extends StatelessWidget {
             ),
           ],
 
+          // 1. BASIC DESCRIPTION OF THE MEDICINE (shown first!)
+          if (basicDesc.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: isDark
+                    ? AppColors.darkTealBg
+                    : AppColors.primaryTealLight.withValues(alpha: 0.7),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: primary.withValues(alpha: 0.25)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.medication_outlined,
+                        size: 16,
+                        color: primary,
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        s.tr('ওষুধের পরিচিতি', 'About this medicine'),
+                        style: Theme.of(context).textTheme.labelMedium
+                            ?.copyWith(
+                              color: primary,
+                              fontWeight: FontWeight.w800,
+                            ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    basicDesc,
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+
+          // 2. DURATION (HOW MANY DAYS) & DOSAGE INSTRUCTIONS FROM PRESCRIPTION
           const SizedBox(height: 10),
-          // Schedule Pill + Plain Language Instruction
           Container(
+            width: double.infinity,
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
               color: isDark
@@ -808,48 +917,93 @@ class _DecodedMedCard extends StatelessWidget {
                   : AppColors.lightCanvas,
               borderRadius: BorderRadius.circular(12),
             ),
-            child: Row(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 6,
-                  ),
-                  decoration: BoxDecoration(
-                    color: primary,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(
-                    item.scheduleCode,
-                    style: TextStyle(
-                      color: isDark ? AppColors.darkCanvas : Colors.white,
-                      fontWeight: FontWeight.w900,
-                      fontSize: 14,
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: primary,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        item.scheduleCode,
+                        style: TextStyle(
+                          color: isDark ? AppColors.darkCanvas : Colors.white,
+                          fontWeight: FontWeight.w900,
+                          fontSize: 13,
+                        ),
+                      ),
                     ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.secondaryEmerald.withValues(
+                          alpha: 0.16,
+                        ),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color: AppColors.secondaryEmerald.withValues(
+                            alpha: 0.45,
+                          ),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.calendar_today_rounded,
+                            size: 13,
+                            color: AppColors.secondaryEmeraldDark,
+                          ),
+                          const SizedBox(width: 5),
+                          Text(
+                            daysBadgeLabel,
+                            style: TextStyle(
+                              color: isDark
+                                  ? const Color(0xFF6EE7B7)
+                                  : AppColors.secondaryEmeraldDark,
+                              fontWeight: FontWeight.w900,
+                              fontSize: 13,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  dosageText,
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    dosageText,
-                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
+                if (specialNote.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    '• $specialNote',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
-                ),
+                ],
               ],
             ),
           ),
 
-          if (item.matchedDrug != null) ...[
-            const SizedBox(height: 8),
-            Text(
-              '${s.tr("কাজ", "Purpose")}: ${s.tr(item.matchedDrug!.purposeBn, item.matchedDrug!.purposeEn)} (${item.matchedDrug!.dgdaRegNo})',
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-          ],
-
-          // Side-by-Side Generic Price Savings Box
+          // 3. Optional Side-by-Side Generic Price Savings Box (when matched in DGDA)
           if (item.cheaperGeneric != null && item.matchedDrug != null) ...[
             const SizedBox(height: 12),
             Container(
@@ -937,8 +1091,8 @@ class _DecodedMedCard extends StatelessWidget {
             accentColor: lowConf ? AppColors.cautionAmber : primary,
             tag: 'med_${item.rawBrandName}_${item.scheduleCode}',
             labelOverride: s.tr(
-              '🔊 ওষুধের নিয়ম শুনুন',
-              '🔊 Listen to Dosage & Price',
+              '🔊 ওষুধের বিবরণ ও নিয়ম শুনুন',
+              '🔊 Listen to Medicine Info',
             ),
           ),
         ],

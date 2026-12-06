@@ -3,10 +3,47 @@ import 'package:shuchona/core/constants/app_constants.dart';
 import 'package:shuchona/core/seed_data/ddi_matrix.dart';
 import 'package:shuchona/core/seed_data/dgda_dims_drug_dataset.dart';
 
-/// A single decoded medication item grounded in the DGDA/DIMS dataset.
+/// Raw medication item extracted from any prescription image by AI Vision OCR.
+class RawExtractedMed {
+  const RawExtractedMed({
+    required this.brandName,
+    required this.dosageForm,
+    required this.strength,
+    required this.scheduleCode,
+    required this.mealInstruction,
+    required this.durationDays,
+    required this.ocrConfidence,
+    this.genericName = '',
+    this.durationTextBn = '',
+    this.durationTextEn = '',
+    this.basicDescriptionBn = '',
+    this.basicDescriptionEn = '',
+    this.specialInstructionsBn = '',
+    this.specialInstructionsEn = '',
+  });
+
+  final String brandName;
+  final String genericName;
+  final String dosageForm;
+  final String strength;
+  final String scheduleCode;
+  final String mealInstruction; // before_meal | after_meal | at_night | any_time
+  final int durationDays;
+  final double ocrConfidence;
+  final String durationTextBn;
+  final String durationTextEn;
+  final String basicDescriptionBn;
+  final String basicDescriptionEn;
+  final String specialInstructionsBn;
+  final String specialInstructionsEn;
+}
+
+/// A single decoded medication item with AI description, dosage schedule,
+/// duration, and optional DGDA/DIMS local price & DDI grounding.
 class DecodedMedicationItem {
   const DecodedMedicationItem({
     required this.rawBrandName,
+    required this.genericName,
     required this.dosageForm,
     required this.strength,
     required this.scheduleCode,
@@ -17,12 +54,17 @@ class DecodedMedicationItem {
     required this.cheaperGeneric,
     required this.dosageInstructionBn,
     required this.dosageInstructionEn,
+    required this.basicDescriptionBn,
+    required this.basicDescriptionEn,
+    required this.specialInstructionsBn,
+    required this.specialInstructionsEn,
     required this.totalUnitsRequired,
     required this.brandCourseCostBdt,
     required this.genericCourseCostBdt,
   });
 
   final String rawBrandName;
+  final String genericName;
   final String dosageForm;
   final String strength;
   final String scheduleCode; // e.g., 1+0+1
@@ -33,14 +75,19 @@ class DecodedMedicationItem {
   final DgdaDrugEntry? cheaperGeneric;
   final String dosageInstructionBn;
   final String dosageInstructionEn;
+  final String basicDescriptionBn;
+  final String basicDescriptionEn;
+  final String specialInstructionsBn;
+  final String specialInstructionsEn;
   final int totalUnitsRequired;
   final double brandCourseCostBdt;
   final double genericCourseCostBdt;
 
   /// Confidence Gate (< 85% triggers Amber "Verify with Local Pharmacist").
+  /// Works for any medicine worldwide — does not falsely flag valid medicines
+  /// just because they aren't in the offline 42-drug Bangladeshi price list.
   bool get needsPharmacistVerification =>
-      ocrConfidence < AppConstants.ocrConfidenceThreshold ||
-      matchedDrug == null;
+      ocrConfidence < AppConstants.ocrConfidenceThreshold;
 
   double get savingsBdt =>
       (brandCourseCostBdt - genericCourseCostBdt).clamp(0, double.infinity);
@@ -51,7 +98,7 @@ class DecodedMedicationItem {
   }
 }
 
-/// Complete analyzed result of a handwritten Bangladeshi prescription.
+/// Complete analyzed result of any uploaded prescription image.
 class PrescriptionAnalysisResult {
   const PrescriptionAnalysisResult({
     required this.id,
@@ -63,7 +110,8 @@ class PrescriptionAnalysisResult {
     required this.ddiAlerts,
     required this.usedLiveVisionApi,
     required this.analyzedAt,
-    this.assetImagePath,
+    this.overallSummaryBn = '',
+    this.overallSummaryEn = '',
     this.capturedImageBytes,
   });
 
@@ -72,11 +120,12 @@ class PrescriptionAnalysisResult {
   final String clinicName;
   final String patientInfo;
   final String clinicalNotes;
+  final String overallSummaryBn;
+  final String overallSummaryEn;
   final List<DecodedMedicationItem> items;
   final List<DdiAlert> ddiAlerts;
   final bool usedLiveVisionApi;
   final DateTime analyzedAt;
-  final String? assetImagePath;
   final Uint8List? capturedImageBytes;
 
   double get totalBrandCostBdt =>
@@ -96,4 +145,3 @@ class PrescriptionAnalysisResult {
   int get lowConfidenceCount =>
       items.where((i) => i.needsPharmacistVerification).length;
 }
-

@@ -103,8 +103,8 @@ class HabitTrackerScreen extends ConsumerWidget {
                           const SizedBox(height: 4),
                           Text(
                             s.tr(
-                              'প্রতিটি চেক-ইনে সাপ্তাহিক উন্নতি XP বাড়ে (সম্পূর্ণ গোপন)',
-                              'Each check-in boosts private Weekly Improvement XP',
+                              'প্রতিদিন ছোট অভ্যাস গড়ে তুলুন (সম্পূর্ণ গোপন)',
+                              'Build healthy daily habits privately on your phone',
                             ),
                             style: Theme.of(context).textTheme.bodySmall,
                           ),
@@ -114,28 +114,13 @@ class HabitTrackerScreen extends ConsumerWidget {
                   ],
                 ),
                 const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: FilledButton.icon(
-                        style: FilledButton.styleFrom(
-                          backgroundColor: AppColors.cautionAmber,
-                          foregroundColor: Colors.white,
-                        ),
-                        onPressed: () => context.push('/leaderboard'),
-                        icon: const Icon(Icons.emoji_events_rounded),
-                        label: Text(
-                          s.tr('SHG লিডারবোর্ড দেখুন', 'View SHG Leaderboard'),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    TtsListenButton(
-                      textToSpeak: summarySpeech,
-                      compact: true,
-                      tag: 'habit_summary',
-                    ),
-                  ],
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TtsListenButton(
+                    textToSpeak: summarySpeech,
+                    compact: true,
+                    tag: 'habit_summary',
+                  ),
                 ),
               ],
             ),

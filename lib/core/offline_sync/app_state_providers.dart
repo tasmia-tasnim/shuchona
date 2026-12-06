@@ -65,9 +65,6 @@ final highContrastDarkProvider =
 /// community members on a shared phone without polluting her personal health logs.
 final shgGuestModeProvider = StateProvider<bool>((ref) => false);
 
-/// Role Switcher: Community User View (false) <-> NGO / Admin Impact Dashboard (true).
-final adminRoleProvider = StateProvider<bool>((ref) => false);
-
 /// Offline-First Connectivity & Sync Queue State.
 class OfflineSyncState {
   const OfflineSyncState({

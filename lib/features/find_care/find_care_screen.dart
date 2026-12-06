@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:shuchona/core/constants/app_constants.dart';
 import 'package:shuchona/core/localization/app_strings.dart';
 import 'package:shuchona/core/offline_sync/app_state_providers.dart';
@@ -369,7 +368,6 @@ class _FindCareScreenState extends ConsumerState<FindCareScreen> {
   ) {
     final reminders = ref.watch(remindersProvider);
     final sync = ref.watch(offlineSyncProvider);
-    final isAdmin = ref.watch(adminRoleProvider);
 
     return ListView(
       padding: EdgeInsets.fromLTRB(gutter, 8, gutter, 96),
@@ -477,15 +475,15 @@ class _FindCareScreenState extends ConsumerState<FindCareScreen> {
         }),
         const SizedBox(height: 16),
 
-        // Offline Sync & Role Switcher Settings Card
+        // Offline Sync & Account Settings Card
         AccessibleCard(
           padding: const EdgeInsets.all(16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                s.tr('অফলাইন সিঙ্ক ও ভূমিকা সেটিংস',
-                    'Offline Sync & Role Switcher'),
+                s.tr('অফলাইন সিঙ্ক ও অ্যাকাউন্ট সেটিংস',
+                    'Offline Sync & Account Settings'),
                 style: Theme.of(context).textTheme.titleLarge,
               ),
               const SizedBox(height: 10),
@@ -516,27 +514,6 @@ class _FindCareScreenState extends ConsumerState<FindCareScreen> {
               const Divider(height: 24),
               ListTile(
                 contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.analytics_rounded,
-                    color: AppColors.primaryTeal),
-                title: Text(
-                  isAdmin ? s.communityUserView : s.adminDashboardView,
-                  style: const TextStyle(fontWeight: FontWeight.w800),
-                ),
-                subtitle: Text(s.zeroPiiBadge),
-                trailing: const Icon(Icons.chevron_right_rounded),
-                onTap: () {
-                  final next = !isAdmin;
-                  ref.read(adminRoleProvider.notifier).state = next;
-                  if (next) {
-                    context.push('/admin');
-                  } else {
-                    context.go('/home');
-                  }
-                },
-              ),
-              const Divider(height: 24),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.verified_user_rounded,
                     color: AppColors.indigoSoft),
                 title: Text(
@@ -552,7 +529,6 @@ class _FindCareScreenState extends ConsumerState<FindCareScreen> {
                 ),
                 trailing: const Icon(Icons.chevron_right_rounded),
                 onTap: () {
-                  ref.read(adminRoleProvider.notifier).state = false;
                   ref.read(userSessionProvider.notifier).signOutToOnboarding();
                 },
               ),
