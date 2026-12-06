@@ -1,45 +1,127 @@
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:google_generative_ai/google_generative_ai.dart';
+import 'package:http/http.dart' as http;
 import 'package:shuchona/core/constants/app_constants.dart';
 import 'package:shuchona/core/constants/clinical_prompts.dart';
 import 'package:shuchona/core/localization/app_locale.dart';
 import 'package:shuchona/core/seed_data/sample_prescriptions.dart';
 
-/// Unified Gemini Multimodal AI Service (`--dart-define=GEMINI_API_KEY=...`)
-/// with rich, WHO & DGHS Bangladesh grounded offline clinical RAG fallbacks
-/// so every feature works seamlessly both online with Gemini and offline.
+/// Lightweight conversation turn passed to the AI chat model for multi-turn memory.
+class ChatTurn {
+  const ChatTurn({
+    required this.isUser,
+    required this.content,
+  });
+
+  final bool isUser;
+  final String content;
+}
+
+/// Unified AI Service supporting:
+/// 1. Live Groq multi-turn conversational AI (`GROQ_API_KEY` via `--dart-define`
+///    or gitignored `assets/config/api_keys.json`)
+/// 2. Live Gemini Multimodal Vision OCR & fallback chat (`GEMINI_API_KEY`)
+/// 3. WHO & DGHS Bangladesh grounded offline clinical RAG fallback when offline
 class GeminiAiService {
   GeminiAiService._();
 
   static final GeminiAiService instance = GeminiAiService._();
 
-  bool get hasApiKey => AppConstants.geminiApiKey.trim().isNotEmpty;
+  String _runtimeGroqKey = '';
+  String _runtimeGeminiKey = '';
+  bool _localKeysLoaded = false;
 
-  /// Generates a safety-aligned conversational response for SHUCHONA AI Chatbot.
-  /// Note: RedFlagEngine ALWAYS runs before calling this method.
+  /// Loads API keys from the gitignored local asset `assets/config/api_keys.json`
+  /// if present. Missing files are ignored cleanly so fresh clones build & run.
+  Future<void> loadLocalApiKeys() async {
+    if (_localKeysLoaded) return;
+    _localKeysLoaded = true;
+    try {
+      final raw = await rootBundle.loadString('assets/config/api_keys.json');
+      final decoded = jsonDecode(raw);
+      if (decoded is Map<String, dynamic>) {
+        final groq = (decoded['GROQ_API_KEY'] as String? ?? '').trim();
+        final gemini = (decoded['GEMINI_API_KEY'] as String? ?? '').trim();
+        if (groq.isNotEmpty && !groq.startsWith('YOUR_')) {
+          _runtimeGroqKey = groq;
+        }
+        if (gemini.isNotEmpty && !gemini.startsWith('YOUR_')) {
+          _runtimeGeminiKey = gemini;
+        }
+      }
+    } catch (_) {
+      // Optional gitignored local file — safe to ignore if absent.
+    }
+  }
+
+  String get _effectiveGroqKey {
+    final envKey = AppConstants.groqApiKey.trim();
+    return envKey.isNotEmpty ? envKey : _runtimeGroqKey;
+  }
+
+  String get _effectiveGeminiKey {
+    final envKey = AppConstants.geminiApiKey.trim();
+    return envKey.isNotEmpty ? envKey : _runtimeGeminiKey;
+  }
+
+  bool get hasGroqApiKey => _effectiveGroqKey.isNotEmpty;
+  bool get hasGeminiApiKey => _effectiveGeminiKey.isNotEmpty;
+  bool get hasApiKey => hasGroqApiKey || hasGeminiApiKey;
+
+  /// Generates a real, multi-turn, safety-aligned conversational response for
+  /// SHUCHONA AI Chatbot in Bangla or English.
+  /// Note: Tier 1 RedFlagEngine ALWAYS runs before calling this method.
   Future<({String text, String sourceBadgeBn, String sourceBadgeEn})>
       generateHealthGuidance({
     required String userQuery,
     required AppLocale locale,
     required bool isOnline,
+    List<ChatTurn> history = const [],
   }) async {
-    if (hasApiKey && isOnline) {
+    await loadLocalApiKeys();
+
+    // 1. Primary: Live Groq Multi-Turn Conversational AI
+    if (hasGroqApiKey && isOnline) {
+      final groqReply = await _callGroqChat(
+        userQuery: userQuery,
+        locale: locale,
+        history: history,
+      );
+      if (groqReply != null && groqReply.isNotEmpty) {
+        return (
+          text: groqReply,
+          sourceBadgeBn: 'সূচনা AI • স্বাস্থ্য সহায়ক',
+          sourceBadgeEn: 'SHUCHONA AI • Health Companion',
+        );
+      }
+    }
+
+    // 2. Secondary: Live Gemini Multi-Turn Chat (if configured)
+    if (hasGeminiApiKey && isOnline) {
       try {
         final model = GenerativeModel(
           model: AppConstants.geminiModel,
-          apiKey: AppConstants.geminiApiKey,
+          apiKey: _effectiveGeminiKey,
           systemInstruction: Content.system(
             ClinicalPrompts.chatbotSystemPrompt(isBangla: locale.isBangla),
           ),
         );
-        final response = await model.generateContent([Content.text(userQuery)]);
-        final text = response.text?.trim();
-        if (text != null && text.isNotEmpty) {
+        final contents = <Content>[
+          for (final turn in history)
+            turn.isUser
+                ? Content.text(turn.content)
+                : Content.model([TextPart(turn.content)]),
+          Content.text(userQuery),
+        ];
+        final response = await model.generateContent(contents);
+        final text = _cleanAiText(response.text ?? '');
+        if (text.isNotEmpty) {
           return (
             text: text,
-            sourceBadgeBn: 'Gemini AI • WHO ও DGHS নির্দেশিকা',
-            sourceBadgeEn: 'Gemini AI • WHO & DGHS Grounded',
+            sourceBadgeBn: 'সূচনা AI • WHO ও DGHS নির্দেশিকা',
+            sourceBadgeEn: 'SHUCHONA AI • WHO & DGHS Grounded',
           );
         }
       } catch (e) {
@@ -47,8 +129,97 @@ class GeminiAiService {
       }
     }
 
-    // Intelligent Offline Clinical RAG Fallback (WHO & DGHS Bangladesh)
+    // 3. Offline Clinical RAG Fallback (WHO & DGHS Bangladesh)
     return _offlineClinicalRagReply(userQuery, locale);
+  }
+
+  Future<String?> _callGroqChat({
+    required String userQuery,
+    required AppLocale locale,
+    required List<ChatTurn> history,
+  }) async {
+    final recentHistory = history.length > 16
+        ? history.sublist(history.length - 16)
+        : history;
+
+    final messages = <Map<String, String>>[
+      {
+        'role': 'system',
+        'content': ClinicalPrompts.chatbotSystemPrompt(
+          isBangla: locale.isBangla,
+        ),
+      },
+      for (final turn in recentHistory)
+        {
+          'role': turn.isUser ? 'user' : 'assistant',
+          'content': turn.content,
+        },
+      {
+        'role': 'user',
+        'content': userQuery,
+      },
+    ];
+
+    final uri = Uri.parse(AppConstants.groqChatEndpoint);
+
+    for (final modelId in AppConstants.groqChatModels) {
+      try {
+        final payload = <String, dynamic>{
+          'model': modelId,
+          'messages': messages,
+          'temperature': 0.45,
+          'max_completion_tokens': 1200,
+        };
+        if (modelId.startsWith('openai/gpt-oss')) {
+          payload['reasoning_effort'] = 'low';
+        }
+
+        final response = await http
+            .post(
+              uri,
+              headers: {
+                'Authorization': 'Bearer $_effectiveGroqKey',
+                'Content-Type': 'application/json; charset=utf-8',
+              },
+              body: utf8.encode(jsonEncode(payload)),
+            )
+            .timeout(const Duration(seconds: 22));
+
+        if (response.statusCode == 200) {
+          final decoded = jsonDecode(utf8.decode(response.bodyBytes))
+              as Map<String, dynamic>;
+          final choices = decoded['choices'] as List<dynamic>?;
+          if (choices != null && choices.isNotEmpty) {
+            final first = choices.first as Map<String, dynamic>;
+            final message = first['message'] as Map<String, dynamic>?;
+            final content = _cleanAiText(message?['content'] as String? ?? '');
+            if (content.isNotEmpty) {
+              return content;
+            }
+          }
+        } else {
+          debugPrint(
+            'SHUCHONA Groq ($modelId) HTTP ${response.statusCode}: ${utf8.decode(response.bodyBytes)}',
+          );
+        }
+      } catch (e) {
+        debugPrint('SHUCHONA Groq ($modelId) error: $e');
+      }
+    }
+    return null;
+  }
+
+  String _cleanAiText(String raw) {
+    var text = raw.replaceAll(
+      RegExp(r'<think>[\s\S]*?</think>', caseSensitive: false),
+      '',
+    );
+    text = text.replaceAll('**', '');
+    text = text.replaceAll('__', '');
+    text = text.replaceAll(RegExp(r'^#{1,6}\s*', multiLine: true), '');
+    text = text.replaceAll(RegExp(r'^\*\s+', multiLine: true), '• ');
+    text = text.replaceAll('*', '');
+    return text.trim();
   }
 
   /// Multimodal Vision OCR for real camera/gallery prescription images.
@@ -65,11 +236,12 @@ class GeminiAiService {
     required Uint8List imageBytes,
     required bool isOnline,
   }) async {
-    if (hasApiKey && isOnline) {
+    await loadLocalApiKeys();
+    if (hasGeminiApiKey && isOnline) {
       try {
         final model = GenerativeModel(
           model: AppConstants.geminiModel,
-          apiKey: AppConstants.geminiApiKey,
+          apiKey: _effectiveGeminiKey,
         );
         final response = await model.generateContent([
           Content.multi([

@@ -1,5 +1,22 @@
 /// App-wide constants, helplines, Upazila list, and configuration keys.
 abstract final class AppConstants {
+  /// Passed via: flutter run --dart-define=GROQ_API_KEY=your_key
+  /// Or loaded automatically from gitignored assets/config/api_keys.json
+  static const String groqApiKey = String.fromEnvironment(
+    'GROQ_API_KEY',
+    defaultValue: '',
+  );
+
+  static const String groqChatEndpoint =
+      'https://api.groq.com/openai/v1/chat/completions';
+
+  /// Prioritized Groq multilingual chat models (automatic fallback if rate-limited)
+  static const List<String> groqChatModels = [
+    'openai/gpt-oss-120b',
+    'qwen/qwen3.8-27b',
+    'openai/gpt-oss-20b',
+  ];
+
   /// Passed via: flutter run --dart-define=GEMINI_API_KEY=your_key
   static const String geminiApiKey = String.fromEnvironment(
     'GEMINI_API_KEY',

@@ -39,8 +39,9 @@ class _VoiceChatbotScreenState extends ConsumerState<VoiceChatbotScreen> {
   }
 
   Future<void> _submitText(String text) async {
-    if (text.trim().isEmpty) return;
+    if (text.trim().isEmpty || ref.read(chatbotProvider).isThinking) return;
     _controller.clear();
+    _scrollToBottom();
     final reply = await ref.read(chatbotProvider.notifier).sendMessage(text);
     _scrollToBottom();
 
@@ -106,12 +107,14 @@ class _VoiceChatbotScreenState extends ConsumerState<VoiceChatbotScreen> {
 
     final quickPrompts = s.isBn
         ? [
+            'আমার অনেক চুল পড়ছে কয়েক সপ্তাহ ধরে',
             'আমার ২ মাস ধরে মাসিক অনিয়মিত',
             'রক্তশূন্যতা ও দুর্বলতা দূর করতে কী খাব?',
             'জর্দা ছাড়ার পর মন খুব অস্থির লাগছে',
             'অতিরিক্ত রক্তপাত হচ্ছে ও মাথা ঘুরে যাচ্ছে',
           ]
         : [
+            'I have been losing a lot of hair lately',
             'My periods have been irregular for 2 months',
             'What local foods help anemia and weakness?',
             'Feeling stressed trying to quit betel nut',
@@ -122,6 +125,16 @@ class _VoiceChatbotScreenState extends ConsumerState<VoiceChatbotScreen> {
       appBar: ShuchonaAppBar(
         title: s.tr('সূচনাকে বলুন', 'Talk to Shuchona'),
         showBackButton: true,
+        extraActions: [
+          if (chat.messages.length > 1)
+            IconButton(
+              tooltip: s.tr('নতুন চ্যাট', 'New chat'),
+              onPressed: () {
+                ref.read(chatbotProvider.notifier).clearConversation();
+              },
+              icon: const Icon(Icons.refresh_rounded),
+            ),
+        ],
       ),
       body: Column(
         children: [

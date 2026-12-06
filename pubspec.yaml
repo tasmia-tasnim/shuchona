@@ -29,6 +29,7 @@ dependencies:
 
   # AI, Vision & Speech
   google_generative_ai: ^0.4.6
+  http: ^1.2.2
   speech_to_text: ^7.0.0
   flutter_tts: ^4.2.2
   image_picker: ^1.1.2
@@ -52,3 +53,4 @@ flutter:
   assets:
     - assets/branding/
     - assets/prescriptions/
+    - assets/config/

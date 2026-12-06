@@ -103,13 +103,34 @@ class ChatbotNotifier extends StateNotifier<ChatbotState> {
     );
   }
 
+  /// Starts a fresh chat thread (clears prior symptom context).
+  void clearConversation() {
+    state = ChatbotState(messages: [_defaultWelcomeMessage()]);
+  }
+
   /// Sends a user query through Tier 1 Red-Flag Gatekeeper FIRST,
-  /// then Tier 2 Gemini / Offline WHO-DGHS Clinical RAG.
+  /// then Tier 2 Live Groq / Gemini Multi-Turn AI (with offline RAG fallback).
   Future<ChatMessage> sendMessage(String rawInput) async {
     final text = rawInput.trim();
     final locale = _ref.read(localeProvider);
     final isGuest = _ref.read(shgGuestModeProvider);
     final syncState = _ref.read(offlineSyncProvider);
+
+    // Capture prior conversation turns BEFORE appending this message
+    // (skip static welcome/guest banner so the LLM sees clean user/assistant turns)
+    final priorHistory = state.messages
+        .where(
+          (m) =>
+              m.id != 'welcome_msg' &&
+              m.sourceBadgeEn != 'Zero-Trace Guest Session',
+        )
+        .map(
+          (m) => ChatTurn(
+            isUser: m.isUser,
+            content: m.localizedText(locale),
+          ),
+        )
+        .toList();
 
     final userMsg = ChatMessage(
       id: _uuid.v4(),
@@ -146,12 +167,12 @@ class ChatbotNotifier extends StateNotifier<ChatbotState> {
       return urgentReply;
     }
 
-    // TIER 2: Gemini API (if key & online) or Offline Clinical RAG fallback
-    await Future<void>.delayed(const Duration(milliseconds: 350));
+    // TIER 2: Live Groq/Gemini Multi-Turn AI (unless user toggled simulated offline)
     final reply = await GeminiAiService.instance.generateHealthGuidance(
       userQuery: text,
       locale: locale,
-      isOnline: syncState.effectivelyOnline,
+      isOnline: !syncState.simulatedOffline,
+      history: priorHistory,
     );
 
     final assistantMsg = ChatMessage(
