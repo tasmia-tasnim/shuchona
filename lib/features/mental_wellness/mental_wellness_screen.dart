@@ -232,24 +232,55 @@ class MentalWellnessScreen extends ConsumerWidget {
                   style: Theme.of(context).textTheme.bodyMedium,
                 ),
                 const SizedBox(height: 12),
-                Row(
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Expanded(
-                      child: FilledButton(
-                        onPressed: () {
-                          if (nudge.actionRoute == '/prescribe-safe' ||
-                              nudge.actionRoute == '/habits' ||
-                              nudge.actionRoute == '/wellness') {
-                            context.go(nudge.actionRoute);
-                          } else {
-                            context.push(nudge.actionRoute);
-                          }
-                        },
-                        child: Text(
-                            s.tr(nudge.actionLabelBn, nudge.actionLabelEn)),
+                    FilledButton.icon(
+                      onPressed: () {
+                        if (nudge.actionRoute == '/prescribe-safe' ||
+                            nudge.actionRoute == '/habits' ||
+                            nudge.actionRoute == '/wellness') {
+                          context.go(nudge.actionRoute);
+                        } else if (nudge.actionRoute == '/chatbot' &&
+                            wellness.todayMoodScore > 0) {
+                          context.push('/chatbot?mood=${wellness.todayMoodScore}');
+                        } else {
+                          context.push(nudge.actionRoute);
+                        }
+                      },
+                      icon: Icon(
+                        nudge.actionRoute == '/craving-sos'
+                            ? Icons.air_rounded
+                            : nudge.actionRoute == '/chatbot'
+                                ? Icons.chat_bubble_rounded
+                                : Icons.arrow_forward_rounded,
+                        size: 18,
+                      ),
+                      label: Text(
+                        s.tr(nudge.actionLabelBn, nudge.actionLabelEn),
                       ),
                     ),
-                    const SizedBox(width: 10),
+                    if (nudge.actionRoute != '/chatbot')
+                      FilledButton.tonalIcon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: primary,
+                          foregroundColor: isDark
+                              ? AppColors.darkCanvas
+                              : Colors.white,
+                        ),
+                        onPressed: () {
+                          final score = wellness.todayMoodScore > 0
+                              ? wellness.todayMoodScore
+                              : 3;
+                          context.push('/chatbot?mood=$score');
+                        },
+                        icon: const Icon(Icons.chat_bubble_rounded, size: 18),
+                        label: Text(
+                          s.tr('সূচনার সাথে কথা বলুন', 'Talk with SHUCHONA'),
+                        ),
+                      ),
                     TtsListenButton(
                       textToSpeak:
                           '${s.tr(nudge.titleBn, nudge.titleEn)}। ${s.tr(nudge.bodyBn, nudge.bodyEn)}',

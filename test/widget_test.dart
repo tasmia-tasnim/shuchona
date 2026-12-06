@@ -258,6 +258,31 @@ void main() {
       expect(initialMsg.localizedText(AppLocale.bn), contains('সূচনা'));
       expect(initialMsg.localizedText(AppLocale.en), contains('SHUCHONA'));
     });
+
+    test('Mood-support chat comforts user and mood re-check updates logged mood', () async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      // Start mood-support chat after a low mood check-in (score 1)
+      container.read(chatbotProvider.notifier).startMoodSupportSession(moodScore: 1);
+      final started = container.read(chatbotProvider);
+      expect(started.moodSupportScore, equals(1));
+      expect(started.messages.last.isUser, isFalse);
+      expect(started.messages.last.localizedText(AppLocale.en), contains('wrong'));
+
+      // Submit improved mood re-check (score 4)
+      await container.read(chatbotProvider.notifier).submitMoodRecheck(4);
+      final updated = container.read(chatbotProvider);
+      expect(updated.showMoodRecheckCard, isFalse);
+      expect(updated.moodSupportScore, isNull);
+      expect(container.read(mentalWellnessProvider).todayMoodScore, equals(4));
+      expect(updated.messages.last.isUser, isFalse);
+      expect(updated.messages.last.localizedText(AppLocale.en), contains('lighter'));
+      expect(
+        updated.messages.last.localizedText(AppLocale.en),
+        contains('updated your mood'),
+      );
+    });
   });
 
   testWidgets(

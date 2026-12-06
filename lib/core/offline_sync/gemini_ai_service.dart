@@ -100,21 +100,35 @@ class GeminiAiService {
     required AppLocale locale,
     required bool isOnline,
     List<ChatTurn> history = const [],
+    int? moodSupportScore,
+    int moodUserTurns = 0,
   }) async {
     await loadLocalApiKeys();
+
+    final systemPrompt = moodSupportScore != null
+        ? ClinicalPrompts.moodComfortSystemPrompt(
+            isBangla: locale.isBangla,
+            moodScore: moodSupportScore,
+            userTurnsInSession: moodUserTurns,
+          )
+        : ClinicalPrompts.chatbotSystemPrompt(isBangla: locale.isBangla);
 
     // 1. Primary: Live Groq Multi-Turn Conversational AI
     if (hasGroqApiKey && isOnline) {
       final groqReply = await _callGroqChat(
         userQuery: userQuery,
-        locale: locale,
+        systemPrompt: systemPrompt,
         history: history,
       );
       if (groqReply != null && groqReply.isNotEmpty) {
         return (
           text: groqReply,
-          sourceBadgeBn: 'সূচনা AI • স্বাস্থ্য সহায়ক',
-          sourceBadgeEn: 'SHUCHONA AI • Health Companion',
+          sourceBadgeBn: moodSupportScore != null
+              ? 'সূচনা AI • মানসিক প্রশান্তি ও সহমর্মিতা'
+              : 'সূচনা AI • স্বাস্থ্য সহায়ক',
+          sourceBadgeEn: moodSupportScore != null
+              ? 'SHUCHONA AI • Caring Mood Support'
+              : 'SHUCHONA AI • Health Companion',
         );
       }
     }
@@ -125,9 +139,7 @@ class GeminiAiService {
         final model = GenerativeModel(
           model: AppConstants.geminiModel,
           apiKey: _effectiveGeminiKey,
-          systemInstruction: Content.system(
-            ClinicalPrompts.chatbotSystemPrompt(isBangla: locale.isBangla),
-          ),
+          systemInstruction: Content.system(systemPrompt),
         );
         final contents = <Content>[
           for (final turn in history)
@@ -156,7 +168,7 @@ class GeminiAiService {
 
   Future<String?> _callGroqChat({
     required String userQuery,
-    required AppLocale locale,
+    required String systemPrompt,
     required List<ChatTurn> history,
   }) async {
     final recentHistory = history.length > 16
@@ -166,9 +178,7 @@ class GeminiAiService {
     final messages = <Map<String, String>>[
       {
         'role': 'system',
-        'content': ClinicalPrompts.chatbotSystemPrompt(
-          isBangla: locale.isBangla,
-        ),
+        'content': systemPrompt,
       },
       for (final turn in recentHistory)
         {

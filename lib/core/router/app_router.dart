@@ -230,12 +230,17 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         ],
       ),
 
-      // Modules 2, 3 & 4: AI Chat & Voice Companion (launched from centered Chat CTA)
+      // Modules 2, 3 & 4: AI Chat & Voice Companion (launched from centered Chat CTA or Mood Support)
       GoRoute(
         path: '/chatbot',
         parentNavigatorKey: _rootNavigatorKey,
-        pageBuilder: (context, state) =>
-            _modalUpPage(state: state, child: const VoiceChatbotScreen()),
+        pageBuilder: (context, state) {
+          final moodParam = int.tryParse(state.uri.queryParameters['mood'] ?? '');
+          return _modalUpPage(
+            state: state,
+            child: VoiceChatbotScreen(initialMoodScore: moodParam),
+          );
+        },
       ),
 
       // Module 11: One-Tap Craving & Crisis Support Full-Screen Modal

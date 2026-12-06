@@ -20,7 +20,9 @@ import 'package:shuchona/features/voice_chatbot/chatbot_provider.dart';
 /// - Structured assistant cards with prominent `🔊 Read Aloud` button
 /// - Tier 1 Deterministic Red-Flag interception BEFORE any LLM call
 class VoiceChatbotScreen extends ConsumerStatefulWidget {
-  const VoiceChatbotScreen({super.key});
+  const VoiceChatbotScreen({super.key, this.initialMoodScore});
+
+  final int? initialMoodScore;
 
   @override
   ConsumerState<VoiceChatbotScreen> createState() => _VoiceChatbotScreenState();
@@ -30,6 +32,22 @@ class _VoiceChatbotScreenState extends ConsumerState<VoiceChatbotScreen> {
   final _controller = TextEditingController();
   final _scrollController = ScrollController();
   bool _voiceAloudEnabled = false;
+  bool _moodSessionStarted = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.initialMoodScore != null && !_moodSessionStarted) {
+      _moodSessionStarted = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        ref
+            .read(chatbotProvider.notifier)
+            .startMoodSupportSession(moodScore: widget.initialMoodScore!);
+        _scrollToBottom();
+      });
+    }
+  }
 
   @override
   void dispose() {
@@ -271,28 +289,148 @@ class _VoiceChatbotScreenState extends ConsumerState<VoiceChatbotScreen> {
             child: ListView.builder(
               controller: _scrollController,
               padding: EdgeInsets.fromLTRB(gutter, 14, gutter, 18),
-              itemCount: chat.messages.length + (chat.isThinking ? 1 : 0),
+              itemCount:
+                  chat.messages.length +
+                  (chat.isThinking ? 1 : 0) +
+                  (!chat.isThinking && chat.showMoodRecheckCard ? 1 : 0),
               itemBuilder: (context, index) {
                 if (index >= chat.messages.length) {
-                  return Padding(
-                    padding: const EdgeInsets.only(top: 10),
-                    child: AccessibleCard(
-                      child: Row(
-                        children: [
-                          const SizedBox(
-                            width: 20,
-                            height: 20,
-                            child: CircularProgressIndicator(strokeWidth: 2.5),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Text(
-                              s.tr(
-                                'সূচনা উত্তর প্রস্তুত করছে...',
-                                'SHUCHONA is preparing safe guidance...',
-                              ),
-                              style: Theme.of(context).textTheme.bodyMedium,
+                  if (chat.isThinking) {
+                    return Padding(
+                      padding: const EdgeInsets.only(top: 10),
+                      child: AccessibleCard(
+                        child: Row(
+                          children: [
+                            const SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(strokeWidth: 2.5),
                             ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text(
+                                s.tr(
+                                  'সূচনা উত্তর প্রস্তুত করছে...',
+                                  'SHUCHONA is preparing safe guidance...',
+                                ),
+                                style: Theme.of(context).textTheme.bodyMedium,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  }
+
+                  // Post-Comfort Interactive Mood Re-Check Card
+                  final moodOptions = [
+                    (score: 1, emoji: '😞', bn: 'খুব খারাপ', en: 'Very Low'),
+                    (score: 2, emoji: '😟', bn: 'খারাপ', en: 'Low'),
+                    (score: 3, emoji: '😐', bn: 'মোটামুটি', en: 'Okay'),
+                    (score: 4, emoji: '🙂', bn: 'ভালো', en: 'Good'),
+                    (score: 5, emoji: '😊', bn: 'খুব ভালো', en: 'Great'),
+                  ];
+                  return Padding(
+                    padding: const EdgeInsets.only(top: 6, bottom: 12),
+                    child: AccessibleCard(
+                      backgroundColor: isDark
+                          ? AppColors.darkTealBg
+                          : AppColors.primaryTealLight,
+                      borderColor: primary.withValues(alpha: 0.45),
+                      borderWidth: 1.5,
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Icon(Icons.favorite_rounded, color: primary, size: 20),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  s.tr(
+                                    'কথা বলার পর এখন আপনার মন কেমন লাগছে?',
+                                    'How is your mood feeling now?',
+                                  ),
+                                  style: Theme.of(context).textTheme.titleMedium
+                                      ?.copyWith(fontWeight: FontWeight.w900),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            s.tr(
+                              'আপনার মুড কি একটু ভালো হয়েছে? নিচে একটি ইমোজি বেছে নিন:',
+                              'Did your mood improve at all? Tap an emoji to update:',
+                            ),
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                          const SizedBox(height: 12),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: moodOptions.map((m) {
+                              return Expanded(
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(horizontal: 3),
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(12),
+                                    onTap: () async {
+                                      final reply = await ref
+                                          .read(chatbotProvider.notifier)
+                                          .submitMoodRecheck(m.score);
+                                      _scrollToBottom();
+                                      if (_voiceAloudEnabled) {
+                                        final loc = ref.read(localeProvider);
+                                        await ref
+                                            .read(voiceControllerProvider.notifier)
+                                            .speak(
+                                              reply.localizedText(loc),
+                                              locale: loc,
+                                              tag: 'chat_aloud_${reply.id}',
+                                            );
+                                      }
+                                    },
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 8,
+                                        horizontal: 2,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: isDark
+                                            ? AppColors.darkCard
+                                            : Colors.white,
+                                        borderRadius: BorderRadius.circular(12),
+                                        border: Border.all(
+                                          color: primary.withValues(alpha: 0.3),
+                                        ),
+                                      ),
+                                      child: Column(
+                                        children: [
+                                          Text(
+                                            m.emoji,
+                                            style: const TextStyle(fontSize: 24),
+                                          ),
+                                          const SizedBox(height: 3),
+                                          Text(
+                                            s.tr(m.bn, m.en),
+                                            textAlign: TextAlign.center,
+                                            maxLines: 2,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: Theme.of(context)
+                                                .textTheme
+                                                .labelSmall
+                                                ?.copyWith(
+                                                  fontWeight: FontWeight.w700,
+                                                ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              );
+                            }).toList(),
                           ),
                         ],
                       ),

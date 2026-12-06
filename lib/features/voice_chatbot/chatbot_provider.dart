@@ -6,6 +6,7 @@ import 'package:shuchona/core/offline_sync/gemini_ai_service.dart';
 import 'package:shuchona/core/offline_sync/google_sheets_db_service.dart';
 import 'package:shuchona/core/offline_sync/hive_storage_service.dart';
 import 'package:shuchona/core/seed_data/red_flag_rules.dart';
+import 'package:shuchona/features/mental_wellness/mental_wellness_provider.dart';
 import 'package:uuid/uuid.dart';
 
 class ChatMessage {
@@ -37,18 +38,33 @@ class ChatbotState {
   const ChatbotState({
     required this.messages,
     this.isThinking = false,
+    this.moodSupportScore,
+    this.moodSupportUserTurns = 0,
+    this.showMoodRecheckCard = false,
   });
 
   final List<ChatMessage> messages;
   final bool isThinking;
+  final int? moodSupportScore;
+  final int moodSupportUserTurns;
+  final bool showMoodRecheckCard;
 
   ChatbotState copyWith({
     List<ChatMessage>? messages,
     bool? isThinking,
+    int? moodSupportScore,
+    bool clearMoodSupport = false,
+    int? moodSupportUserTurns,
+    bool? showMoodRecheckCard,
   }) {
     return ChatbotState(
       messages: messages ?? this.messages,
       isThinking: isThinking ?? this.isThinking,
+      moodSupportScore: clearMoodSupport
+          ? null
+          : (moodSupportScore ?? this.moodSupportScore),
+      moodSupportUserTurns: moodSupportUserTurns ?? this.moodSupportUserTurns,
+      showMoodRecheckCard: showMoodRecheckCard ?? this.showMoodRecheckCard,
     );
   }
 }
@@ -165,6 +181,77 @@ class ChatbotNotifier extends StateNotifier<ChatbotState> {
     _persistPersonalMessages();
   }
 
+  /// Starts a gentle, friend-like mood comfort conversation triggered right
+  /// after the user logs their mood in Mental Wellness.
+  void startMoodSupportSession({required int moodScore}) {
+    final moodLabelBn = switch (moodScore) {
+      1 => 'খুব খারাপ',
+      2 => 'খারাপ',
+      3 => 'মোটামুটি',
+      4 => 'ভালো',
+      _ => 'খুব ভালো',
+    };
+    final moodLabelEn = switch (moodScore) {
+      1 => 'very low',
+      2 => 'low',
+      3 => 'okay',
+      4 => 'good',
+      _ => 'great',
+    };
+
+    final promptMsg = ChatMessage(
+      id: _uuid.v4(),
+      isUser: false,
+      text: moodScore <= 2
+          ? 'আমি দেখলাম আজ আপনার মনটা $moodLabelBn লাগছে — আমি আপনার পাশেই আছি। কী হয়েছে বলুন তো? কোনো সংকোচ ছাড়াই বন্ধুর মতো আমাকে সব বলতে পারেন, আমি মন দিয়ে শুনছি।'
+          : 'আজ আপনার মুড "$moodLabelBn" জানানোর জন্য ধন্যবাদ। মনের ভেতর কোনো চিন্তা বা চাপ থাকলে নিশ্চিন্তে আমাকে বলুন — আমি বন্ধুর মতো শুনতে প্রস্তুত।',
+      textEn: moodScore <= 2
+          ? 'I noticed you are feeling $moodLabelEn today, and I am right here with you. What is wrong? You can share whatever is weighing on your heart like talking to a close friend — I am listening.'
+          : 'Thank you for checking in with your "$moodLabelEn" mood today. If anything is on your mind or stressing you out, feel free to talk to me like a friend.',
+      timestamp: DateTime.now(),
+      sourceBadgeBn: 'সূচনা AI • মানসিক প্রশান্তি ও সহমর্মিতা',
+      sourceBadgeEn: 'SHUCHONA AI • Caring Mood Support',
+    );
+
+    state = state.copyWith(
+      messages: [...state.messages, promptMsg],
+      moodSupportScore: moodScore,
+      moodSupportUserTurns: 0,
+      showMoodRecheckCard: false,
+    );
+  }
+
+  /// Records the user's updated mood after chatting with SHUCHONA for comfort
+  /// and responds warmly based on whether their mood improved.
+  Future<ChatMessage> submitMoodRecheck(int newScore) async {
+    final previousScore = state.moodSupportScore ?? newScore;
+    await _ref.read(mentalWellnessProvider.notifier).setTodayMood(newScore);
+
+    final improved = newScore > previousScore;
+    final reply = ChatMessage(
+      id: _uuid.v4(),
+      isUser: false,
+      text: improved
+          ? 'শুনে আমার খুব ভালো লাগলো যে আপনার মন এখন আগের চেয়ে হালকা লাগছে! 💛 আপনার আজকের মুড আপডেট করে দিয়েছি। যখনই কথা বলতে ইচ্ছা করবে, আমি এখানেই আছি।'
+          : 'আপনার অনুভূতিটা জানানোর জন্য ধন্যবাদ 💛 সব সময় সাথে সাথে মন ভালো না হওয়াটাই স্বাভাবিক। আপনি চাইলে আমার সাথে আরও কথা বলতে পারেন, অথবা ৪-৪-৬ শ্বাস-প্রশ্বাস অনুশীলন করতে পারেন। খুব বেশি অসহ্য লাগলে কান পেতে রই (০১৭৭৯৫৫৪৩৯১) বা ১৬২৬৩-এ কথা বলুন।',
+      textEn: improved
+          ? 'I am so glad to hear your mood is feeling a bit lighter now! 💛 I have updated your mood check-in for today. Whenever you need a friend to talk to, I am always here.'
+          : 'Thank you for being honest about how you still feel 💛 It is completely okay if things still feel heavy right now. We can keep talking as long as you want, or you can try the 4-4-6 breathing exercise. If it feels overwhelming, confidential counselors are ready at 16263 or Kaan Pete Roi (01779554391).',
+      timestamp: DateTime.now(),
+      sourceBadgeBn: 'সূচনা AI • মুড আপডেট সম্পন্ন',
+      sourceBadgeEn: 'SHUCHONA AI • Mood Updated',
+    );
+
+    state = state.copyWith(
+      messages: [...state.messages, reply],
+      clearMoodSupport: true,
+      moodSupportUserTurns: 0,
+      showMoodRecheckCard: false,
+    );
+    await _persistPersonalMessages();
+    return reply;
+  }
+
   /// Sends a user query through Tier 1 Red-Flag Gatekeeper FIRST,
   /// then Tier 2 Live Groq / Gemini Multi-Turn AI (with offline RAG fallback).
   Future<ChatMessage> sendMessage(String rawInput) async {
@@ -225,11 +312,17 @@ class ChatbotNotifier extends StateNotifier<ChatbotState> {
     }
 
     // TIER 2: Live Groq/Gemini Multi-Turn AI (unless user toggled simulated offline)
+    final activeMoodScore = state.moodSupportScore;
+    final nextMoodTurns =
+        activeMoodScore != null ? state.moodSupportUserTurns + 1 : 0;
+
     final reply = await GeminiAiService.instance.generateHealthGuidance(
       userQuery: text,
       locale: locale,
       isOnline: !syncState.simulatedOffline,
       history: priorHistory,
+      moodSupportScore: activeMoodScore,
+      moodUserTurns: nextMoodTurns,
     );
 
     final assistantMsg = ChatMessage(
@@ -244,6 +337,9 @@ class ChatbotNotifier extends StateNotifier<ChatbotState> {
     state = state.copyWith(
       messages: [...state.messages, assistantMsg],
       isThinking: false,
+      moodSupportUserTurns: nextMoodTurns,
+      // After SHUCHONA comforts the user in mood-support mode, show the mood re-check card!
+      showMoodRecheckCard: activeMoodScore != null && nextMoodTurns >= 1,
     );
 
     // Persist locally per user (for AI Habit Suggestions) + sync to Google Sheets
