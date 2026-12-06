@@ -3,7 +3,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shuchona/app.dart';
 import 'package:shuchona/core/localization/app_locale.dart';
 import 'package:shuchona/core/offline_sync/app_state_providers.dart';
+import 'package:shuchona/core/offline_sync/gemini_ai_service.dart';
 import 'package:shuchona/core/seed_data/dgda_dims_drug_dataset.dart';
+import 'package:shuchona/core/seed_data/habits_seed.dart';
 import 'package:shuchona/core/seed_data/red_flag_rules.dart';
 import 'package:shuchona/features/habit_tracker/habit_tracker_provider.dart';
 import 'package:shuchona/features/mental_wellness/mental_wellness_provider.dart';
@@ -177,6 +179,75 @@ void main() {
 
       // Reset session cleanly for subsequent widget tests
       await container.read(userSessionProvider.notifier).signOutToOnboarding();
+    });
+
+    test('Habit streak maintains across 1 missed day and breaks after 2 days missed in a row', () {
+      final today = DateTime(2026, 12, 6);
+
+      // Consecutive 3 days -> streak 3
+      final s1 = HabitStreakCalculator.compute(
+        ['2026-12-04', '2026-12-05', '2026-12-06'],
+        today: today,
+      );
+      expect(s1.streakDays, equals(3));
+      expect(s1.completedToday, isTrue);
+      expect(s1.streakBroken, isFalse);
+
+      // Missed 1 single day (Dec 5) then checked in Dec 6 -> streak maintained (2)
+      final s2 = HabitStreakCalculator.compute(
+        ['2026-12-04', '2026-12-06'],
+        today: today,
+      );
+      expect(s2.streakDays, equals(2));
+      expect(s2.streakBroken, isFalse);
+
+      // Missed yesterday (Dec 5), today (Dec 6) still open -> streak maintained + warning
+      final s3 = HabitStreakCalculator.compute(
+        ['2026-12-03', '2026-12-04'],
+        today: today,
+      );
+      expect(s3.streakDays, equals(2));
+      expect(s3.missedOneDayWarning, isTrue);
+      expect(s3.streakBroken, isFalse);
+
+      // Missed 2 consecutive days (Dec 4 & Dec 5), today Dec 6 not checked in -> broken (0)
+      final s4 = HabitStreakCalculator.compute(
+        ['2026-12-02', '2026-12-03'],
+        today: today,
+      );
+      expect(s4.streakDays, equals(0));
+      expect(s4.streakBroken, isTrue);
+
+      // Missed 2 consecutive days (Dec 4 & Dec 5), then checked in Dec 6 -> fresh streak (1)
+      final s5 = HabitStreakCalculator.compute(
+        ['2026-12-02', '2026-12-03', '2026-12-06'],
+        today: today,
+      );
+      expect(s5.streakDays, equals(1));
+      expect(s5.completedToday, isTrue);
+      expect(s5.streakBroken, isFalse);
+    });
+
+    test('AI habit suggestion parser extracts Bangla & English habits from Groq JSON', () {
+      const sampleJson = '''
+      {
+        "habits": [
+          {
+            "titleBn": "প্রতিদিন শাকসবজি ও ডিম খাওয়া",
+            "titleEn": "Eat iron-rich greens and eggs daily",
+            "reasonBn": "চুল পড়া কমাতে আয়রন ও প্রোটিন সাহায্য করে।",
+            "reasonEn": "Iron and protein help reduce hair thinning.",
+            "emoji": "🥬",
+            "kind": "buildHealthy"
+          }
+        ]
+      }
+      ''';
+      final parsed = GeminiAiService.instance.parseSuggestedHabitsJson(sampleJson);
+      expect(parsed.length, equals(1));
+      expect(parsed.first.titleEn, contains('iron-rich'));
+      expect(parsed.first.emoji, equals('🥬'));
+      expect(parsed.first.isQuitHabit, isFalse);
     });
 
     test('Chatbot welcome message localizes between Bangla and English', () {

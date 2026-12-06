@@ -19,6 +19,27 @@ class ChatTurn {
   final String content;
 }
 
+/// AI-generated personalized daily habit suggestion derived from a user's chats.
+class SuggestedHabit {
+  const SuggestedHabit({
+    required this.id,
+    required this.titleBn,
+    required this.titleEn,
+    required this.reasonBn,
+    required this.reasonEn,
+    required this.emoji,
+    required this.isQuitHabit,
+  });
+
+  final String id;
+  final String titleBn;
+  final String titleEn;
+  final String reasonBn;
+  final String reasonEn;
+  final String emoji;
+  final bool isQuitHabit;
+}
+
 /// Unified AI Service supporting:
 /// 1. Live Groq multi-turn conversational AI (`GROQ_API_KEY` via `--dart-define`
 ///    or gitignored `assets/config/api_keys.json`)
@@ -207,6 +228,123 @@ class GeminiAiService {
       }
     }
     return null;
+  }
+
+  /// Dynamically generates 3–4 personalized daily habit suggestions from the
+  /// user's recent SHUCHONA AI chat messages using the same Groq API.
+  Future<List<SuggestedHabit>> suggestHabitsFromChats({
+    required List<ChatTurn> recentChats,
+    required List<String> existingHabitTitles,
+    required bool isOnline,
+  }) async {
+    await loadLocalApiKeys();
+    if (!hasGroqApiKey || !isOnline || recentChats.isEmpty) {
+      return const [];
+    }
+
+    final transcript = recentChats
+        .take(14)
+        .map((t) => '${t.isUser ? "User" : "SHUCHONA"}: ${t.content}')
+        .join('\n');
+
+    final uri = Uri.parse(AppConstants.groqChatEndpoint);
+    for (final modelId in AppConstants.groqChatModels) {
+      try {
+        final payload = <String, dynamic>{
+          'model': modelId,
+          'temperature': 0.4,
+          'max_completion_tokens': 1200,
+          'messages': [
+            {
+              'role': 'system',
+              'content': ClinicalPrompts.habitSuggestionsPrompt(
+                existingHabitTitles: existingHabitTitles,
+              ),
+            },
+            {
+              'role': 'user',
+              'content':
+                  'Here are the user\'s recent health/wellness chats:\n$transcript\n\nReturn the JSON with 3 to 4 personalized daily habits.',
+            },
+          ],
+        };
+        if (modelId.startsWith('openai/gpt-oss')) {
+          payload['reasoning_effort'] = 'low';
+        }
+
+        final response = await http
+            .post(
+              uri,
+              headers: {
+                'Authorization': 'Bearer $_effectiveGroqKey',
+                'Content-Type': 'application/json; charset=utf-8',
+              },
+              body: utf8.encode(jsonEncode(payload)),
+            )
+            .timeout(const Duration(seconds: 25));
+
+        if (response.statusCode == 200) {
+          final decoded = jsonDecode(utf8.decode(response.bodyBytes))
+              as Map<String, dynamic>;
+          final choices = decoded['choices'] as List<dynamic>?;
+          if (choices != null && choices.isNotEmpty) {
+            final msg = (choices.first as Map<String, dynamic>)['message']
+                as Map<String, dynamic>?;
+            final raw = (msg?['content'] as String? ?? '').trim();
+            final parsed = parseSuggestedHabitsJson(raw);
+            if (parsed.isNotEmpty) {
+              return parsed;
+            }
+          }
+        }
+      } catch (e) {
+        debugPrint('SHUCHONA Habit Suggestion ($modelId) error: $e');
+      }
+    }
+    return const [];
+  }
+
+  /// Parses Groq JSON into typed `SuggestedHabit` cards.
+  List<SuggestedHabit> parseSuggestedHabitsJson(String rawText) {
+    final cleaned = rawText.replaceAll(
+      RegExp(r'<think>[\s\S]*?</think>', caseSensitive: false),
+      '',
+    );
+    final start = cleaned.indexOf('{');
+    final end = cleaned.lastIndexOf('}');
+    if (start == -1 || end <= start) return const [];
+
+    try {
+      final map =
+          jsonDecode(cleaned.substring(start, end + 1)) as Map<String, dynamic>;
+      final list = map['habits'] as List<dynamic>? ?? const [];
+      final out = <SuggestedHabit>[];
+      for (var i = 0; i < list.length; i++) {
+        final item = list[i];
+        if (item is! Map<String, dynamic>) continue;
+        final titleEn = _cleanAiText(item['titleEn'] as String? ?? '');
+        final titleBn = _cleanAiText(item['titleBn'] as String? ?? '');
+        if (titleEn.isEmpty && titleBn.isEmpty) continue;
+        final reasonEn = _cleanAiText(item['reasonEn'] as String? ?? '');
+        final reasonBn = _cleanAiText(item['reasonBn'] as String? ?? '');
+        final emoji = (item['emoji'] as String? ?? '🌿').trim();
+        final kindStr = (item['kind'] as String? ?? 'buildHealthy').trim();
+        out.add(
+          SuggestedHabit(
+            id: 'ai_hab_${titleEn.toLowerCase().hashCode}_$i',
+            titleBn: titleBn.isNotEmpty ? titleBn : titleEn,
+            titleEn: titleEn.isNotEmpty ? titleEn : titleBn,
+            reasonBn: reasonBn.isNotEmpty ? reasonBn : reasonEn,
+            reasonEn: reasonEn.isNotEmpty ? reasonEn : reasonBn,
+            emoji: emoji.isNotEmpty ? emoji : '🌿',
+            isQuitHabit: kindStr == 'quitHarmful',
+          ),
+        );
+      }
+      return out;
+    } catch (_) {
+      return const [];
+    }
   }
 
   String _cleanAiText(String raw) {

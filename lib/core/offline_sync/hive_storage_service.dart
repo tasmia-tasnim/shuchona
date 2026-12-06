@@ -25,6 +25,7 @@ class HiveStorageService {
         Hive.openBox<dynamic>(AppConstants.boxSyncQueue),
         Hive.openBox<dynamic>(AppConstants.boxPrescriptions),
         Hive.openBox<dynamic>(AppConstants.boxReminders),
+        Hive.openBox<dynamic>(AppConstants.boxChats),
       ]);
       _initialized = true;
     } catch (e) {

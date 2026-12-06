@@ -1,5 +1,120 @@
 enum HabitKind { buildHealthy, quitHarmful }
 
+/// Pure calendar-date streak engine enforcing the 2-consecutive-missed-days rule:
+/// - Streak is maintained if you complete daily OR miss at most 1 single day.
+/// - Streak breaks (resets to 0) if you miss 2 days in a row.
+class HabitStreakStatus {
+  const HabitStreakStatus({
+    required this.streakDays,
+    required this.completedToday,
+    required this.missedOneDayWarning,
+    required this.streakBroken,
+    required this.weeklyHistory,
+  });
+
+  final int streakDays;
+  final bool completedToday;
+  final bool missedOneDayWarning; // missed yesterday, check in today to save streak!
+  final bool streakBroken; // missed 2+ consecutive days -> streak reset
+  final List<bool> weeklyHistory; // last 7 calendar days ending today
+}
+
+abstract final class HabitStreakCalculator {
+  static String toIsoDate(DateTime date) {
+    final local = DateTime(date.year, date.month, date.day);
+    return '${local.year}-${local.month.toString().padLeft(2, '0')}-${local.day.toString().padLeft(2, '0')}';
+  }
+
+  static DateTime? parseIsoDate(String iso) {
+    final parts = iso.split('-');
+    if (parts.length != 3) return null;
+    final y = int.tryParse(parts[0]);
+    final m = int.tryParse(parts[1]);
+    final d = int.tryParse(parts[2]);
+    if (y == null || m == null || d == null) return null;
+    return DateTime(y, m, d);
+  }
+
+  static int daysBetween(DateTime a, DateTime b) {
+    final da = DateTime.utc(a.year, a.month, a.day);
+    final db = DateTime.utc(b.year, b.month, b.day);
+    return db.difference(da).inDays;
+  }
+
+  static HabitStreakStatus compute(
+    List<String> completedDates, {
+    DateTime? today,
+  }) {
+    final now = today ?? DateTime.now();
+    final todayDate = DateTime(now.year, now.month, now.day);
+    final todayIso = toIsoDate(todayDate);
+
+    // Deduplicate, parse, filter <= today, sort ascending
+    final uniqueDates = <DateTime>[];
+    final seen = <String>{};
+    for (final raw in completedDates) {
+      final parsed = parseIsoDate(raw);
+      if (parsed == null) continue;
+      if (daysBetween(parsed, todayDate) < 0) continue;
+      final iso = toIsoDate(parsed);
+      if (seen.add(iso)) {
+        uniqueDates.add(parsed);
+      }
+    }
+    uniqueDates.sort((a, b) => a.compareTo(b));
+
+    // Build real 7-day history ending today (index 6 == today)
+    final weekly = List<bool>.generate(7, (idx) {
+      final day = todayDate.subtract(Duration(days: 6 - idx));
+      return seen.contains(toIsoDate(day));
+    });
+
+    final completedToday = seen.contains(todayIso);
+    if (uniqueDates.isEmpty) {
+      return HabitStreakStatus(
+        streakDays: 0,
+        completedToday: false,
+        missedOneDayWarning: false,
+        streakBroken: false,
+        weeklyHistory: weekly,
+      );
+    }
+
+    final lastDone = uniqueDates.last;
+    final gapFromToday = daysBetween(lastDone, todayDate);
+
+    // If gapFromToday >= 3, BOTH (today-2) and (today-1) were missed => 2 days in a row missed!
+    if (gapFromToday >= 3) {
+      return HabitStreakStatus(
+        streakDays: 0,
+        completedToday: false,
+        missedOneDayWarning: false,
+        streakBroken: true,
+        weeklyHistory: weekly,
+      );
+    }
+
+    // Walk backward counting all completed check-ins until a gap >= 3 (2 consecutive missed days)
+    var runCount = 1;
+    for (var i = uniqueDates.length - 1; i > 0; i--) {
+      final gap = daysBetween(uniqueDates[i - 1], uniqueDates[i]);
+      if (gap <= 2) {
+        runCount++;
+      } else {
+        break;
+      }
+    }
+
+    return HabitStreakStatus(
+      streakDays: runCount,
+      completedToday: completedToday,
+      missedOneDayWarning: !completedToday && gapFromToday == 2,
+      streakBroken: false,
+      weeklyHistory: weekly,
+    );
+  }
+}
+
 class HabitItem {
   const HabitItem({
     required this.id,
@@ -12,7 +127,12 @@ class HabitItem {
     required this.streakDays,
     required this.completedToday,
     required this.reminderTime,
-    required this.weeklyHistory, // 7 bools: Mon..Sun (index 6 = today)
+    required this.weeklyHistory, // 7 bools ending today (index 6 = today)
+    this.completedDates = const [],
+    this.createdAtIso = '',
+    this.aiSuggested = false,
+    this.missedOneDayWarning = false,
+    this.streakBroken = false,
   });
 
   final String id;
@@ -26,12 +146,36 @@ class HabitItem {
   final bool completedToday;
   final String reminderTime;
   final List<bool> weeklyHistory;
+  final List<String> completedDates;
+  final String createdAtIso;
+  final bool aiSuggested;
+  final bool missedOneDayWarning;
+  final bool streakBroken;
+
+  /// Recomputes live streak, today completion, 1-day warning, and 7-day history
+  /// using the 2-consecutive-missed-days break rule.
+  HabitItem withRecalculatedStreak({DateTime? today}) {
+    final status = HabitStreakCalculator.compute(
+      completedDates,
+      today: today,
+    );
+    return copyWith(
+      streakDays: status.streakDays,
+      completedToday: status.completedToday,
+      missedOneDayWarning: status.missedOneDayWarning,
+      streakBroken: status.streakBroken,
+      weeklyHistory: status.weeklyHistory,
+    );
+  }
 
   HabitItem copyWith({
     int? streakDays,
     bool? completedToday,
     String? reminderTime,
     List<bool>? weeklyHistory,
+    List<String>? completedDates,
+    bool? missedOneDayWarning,
+    bool? streakBroken,
   }) {
     return HabitItem(
       id: id,
@@ -45,6 +189,11 @@ class HabitItem {
       completedToday: completedToday ?? this.completedToday,
       reminderTime: reminderTime ?? this.reminderTime,
       weeklyHistory: weeklyHistory ?? this.weeklyHistory,
+      completedDates: completedDates ?? this.completedDates,
+      createdAtIso: createdAtIso,
+      aiSuggested: aiSuggested,
+      missedOneDayWarning: missedOneDayWarning ?? this.missedOneDayWarning,
+      streakBroken: streakBroken ?? this.streakBroken,
     );
   }
 
@@ -60,10 +209,17 @@ class HabitItem {
         'completedToday': completedToday,
         'reminderTime': reminderTime,
         'weeklyHistory': weeklyHistory,
+        'completedDates': completedDates,
+        'createdAtIso': createdAtIso,
+        'aiSuggested': aiSuggested,
       };
 
   factory HabitItem.fromMap(Map<dynamic, dynamic> map) {
-    return HabitItem(
+    final rawDates = (map['completedDates'] as List<dynamic>?)
+            ?.map((e) => e.toString())
+            .toList() ??
+        <String>[];
+    final item = HabitItem(
       id: map['id'] as String,
       titleBn: map['titleBn'] as String,
       titleEn: map['titleEn'] as String,
@@ -79,8 +235,12 @@ class HabitItem {
       weeklyHistory: (map['weeklyHistory'] as List<dynamic>?)
               ?.map((e) => e == true)
               .toList() ??
-          [true, true, false, true, true, true, false],
+          const [false, false, false, false, false, false, false],
+      completedDates: rawDates,
+      createdAtIso: map['createdAtIso'] as String? ?? '',
+      aiSuggested: map['aiSuggested'] == true,
     );
+    return item.withRecalculatedStreak();
   }
 }
 

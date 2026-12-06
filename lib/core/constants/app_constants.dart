@@ -80,4 +80,5 @@ abstract final class AppConstants {
   static const String boxSyncQueue = 'shuchona_sync_queue';
   static const String boxPrescriptions = 'shuchona_prescriptions';
   static const String boxReminders = 'shuchona_reminders';
+  static const String boxChats = 'shuchona_chats';
 }

@@ -1,8 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shuchona/core/constants/app_constants.dart';
 import 'package:shuchona/core/localization/app_locale.dart';
 import 'package:shuchona/core/offline_sync/app_state_providers.dart';
 import 'package:shuchona/core/offline_sync/gemini_ai_service.dart';
 import 'package:shuchona/core/offline_sync/google_sheets_db_service.dart';
+import 'package:shuchona/core/offline_sync/hive_storage_service.dart';
 import 'package:shuchona/core/seed_data/red_flag_rules.dart';
 import 'package:uuid/uuid.dart';
 
@@ -52,12 +54,65 @@ class ChatbotState {
 }
 
 class ChatbotNotifier extends StateNotifier<ChatbotState> {
-  ChatbotNotifier(this._ref)
-      : super(ChatbotState(messages: [_defaultWelcomeMessage()]));
+  ChatbotNotifier(this._ref, this._userId)
+      : super(ChatbotState(messages: _loadInitial(_userId)));
 
   final Ref _ref;
+  final String _userId;
   final _uuid = const Uuid();
   List<ChatMessage>? _savedPersonalMessages;
+
+  static List<ChatMessage> _loadInitial(String userId) {
+    final base = [_defaultWelcomeMessage()];
+    if (userId.isEmpty) return base;
+    final saved = HiveStorageService.instance
+        .read<List<dynamic>>(AppConstants.boxChats, 'chats_$userId');
+    if (saved == null || saved.isEmpty) return base;
+    for (final raw in saved) {
+      if (raw is! Map) continue;
+      base.add(
+        ChatMessage(
+          id: (raw['id'] as String? ?? 'msg_${base.length}'),
+          isUser: raw['isUser'] == true,
+          text: (raw['text'] as String? ?? ''),
+          timestamp: DateTime.tryParse(raw['timestamp'] as String? ?? '') ??
+              DateTime.now(),
+          sourceBadgeBn: raw['sourceBadgeBn'] as String?,
+          sourceBadgeEn: raw['sourceBadgeEn'] as String?,
+        ),
+      );
+    }
+    return base;
+  }
+
+  Future<void> _persistPersonalMessages() async {
+    if (_userId.isEmpty || _ref.read(shgGuestModeProvider)) return;
+    final toSave = state.messages
+        .where(
+          (m) =>
+              m.id != 'welcome_msg' &&
+              m.sourceBadgeEn != 'Zero-Trace Guest Session',
+        )
+        .toList();
+    final trimmed =
+        toSave.length > 40 ? toSave.sublist(toSave.length - 40) : toSave;
+    await HiveStorageService.instance.write(
+      AppConstants.boxChats,
+      'chats_$_userId',
+      trimmed
+          .map(
+            (m) => {
+              'id': m.id,
+              'isUser': m.isUser,
+              'text': m.text,
+              'timestamp': m.timestamp.toIso8601String(),
+              'sourceBadgeBn': m.sourceBadgeBn,
+              'sourceBadgeEn': m.sourceBadgeEn,
+            },
+          )
+          .toList(),
+    );
+  }
 
   static ChatMessage _defaultWelcomeMessage() => ChatMessage(
         id: 'welcome_msg',
@@ -107,6 +162,7 @@ class ChatbotNotifier extends StateNotifier<ChatbotState> {
   /// Starts a fresh chat thread (clears prior symptom context).
   void clearConversation() {
     state = ChatbotState(messages: [_defaultWelcomeMessage()]);
+    _persistPersonalMessages();
   }
 
   /// Sends a user query through Tier 1 Red-Flag Gatekeeper FIRST,
@@ -190,8 +246,9 @@ class ChatbotNotifier extends StateNotifier<ChatbotState> {
       isThinking: false,
     );
 
-    // Save chat turn to Google Sheets DB if signed in and NOT in Guest Mode
+    // Persist locally per user (for AI Habit Suggestions) + sync to Google Sheets
     if (!isGuest) {
+      await _persistPersonalMessages();
       final userId = _ref.read(userSessionProvider).userId;
       if (userId.isNotEmpty) {
         GoogleSheetsDbService.instance.saveChatTurn(
@@ -208,5 +265,6 @@ class ChatbotNotifier extends StateNotifier<ChatbotState> {
 
 final chatbotProvider =
     StateNotifierProvider<ChatbotNotifier, ChatbotState>((ref) {
-  return ChatbotNotifier(ref);
+  final userId = ref.watch(userSessionProvider.select((s) => s.userId));
+  return ChatbotNotifier(ref, userId);
 });

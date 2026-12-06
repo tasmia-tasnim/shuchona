@@ -3,28 +3,50 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shuchona/core/localization/app_strings.dart';
 import 'package:shuchona/core/offline_sync/app_state_providers.dart';
+import 'package:shuchona/core/offline_sync/gemini_ai_service.dart';
 import 'package:shuchona/core/seed_data/habits_seed.dart';
 import 'package:shuchona/core/theme/app_colors.dart';
 import 'package:shuchona/core/tts_stt/tts_listen_button.dart';
 import 'package:shuchona/core/widgets/accessible_card.dart';
-import 'package:shuchona/core/widgets/responsive_cards.dart';
 import 'package:shuchona/core/widgets/progress_ring.dart';
+import 'package:shuchona/core/widgets/responsive_cards.dart';
 import 'package:shuchona/core/widgets/severity_badge.dart';
 import 'package:shuchona/core/widgets/shuchona_app_bar.dart';
 import 'package:shuchona/features/habit_tracker/habit_tracker_provider.dart';
+import 'package:shuchona/features/voice_chatbot/chatbot_provider.dart';
 
-/// Module 8: Visual Icon-Driven Habit Tracker & Animated Streak Engine.
-/// Supports building healthy habits & quitting harmful habits (Betel Nut/Jarda, Smoking, Excess Sugar).
-class HabitTrackerScreen extends ConsumerWidget {
+/// Module 8: Dynamic AI-Assisted Habit Tracker & Streak Engine.
+/// - Suggests personalized habits from the user's real SHUCHONA AI chats (via Groq API)
+/// - Lets users manually create or delete any habit
+/// - Maintains real calendar-date streaks (breaks only if missed 2 days in a row)
+class HabitTrackerScreen extends ConsumerStatefulWidget {
   const HabitTrackerScreen({super.key, this.showBackButton = true});
 
   final bool showBackButton;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<HabitTrackerScreen> createState() => _HabitTrackerScreenState();
+}
+
+class _HabitTrackerScreenState extends ConsumerState<HabitTrackerScreen> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        ref.read(aiHabitSuggestionsProvider.notifier).refreshIfNeeded();
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final locale = ref.watch(localeProvider);
     final isDark = ref.watch(highContrastDarkProvider);
     final habits = ref.watch(habitTrackerProvider);
+    final aiState = ref.watch(aiHabitSuggestionsProvider);
+    final chatMessages = ref.watch(chatbotProvider).messages;
+    final hasUserChats = chatMessages.any((m) => m.isUser);
     final s = AppStrings(locale);
     final primary = isDark ? AppColors.darkAccentBlue : AppColors.primaryTeal;
 
@@ -42,15 +64,25 @@ class HabitTrackerScreen extends ConsumerWidget {
       (best, h) => h.streakDays > best ? h.streakDays : best,
     );
 
-    final summarySpeech = s.tr(
-      'আজ আপনি মোট ${s.formatDigits(habits.length.toString())}টি অভ্যাসের মধ্যে ${s.formatDigits(doneCount.toString())}টি সম্পন্ন করেছেন। আপনার সর্বোচ্চ ধারাবাহিকতা ${s.formatDigits(longestStreak.toString())} দিন। নিচের কার্ডে এক ট্যাপে আজকের চেক-ইন সম্পন্ন করুন।',
-      'Today you completed $doneCount out of ${habits.length} habits. Your best streak is $longestStreak days. Tap any habit tile below to check in.',
+    final summarySpeech = habits.isEmpty
+        ? s.tr(
+            'এখনো কোনো অভ্যাস শুরু করা হয়নি। সূচনার সাথে চ্যাট করে AI সাজেশন নিন অথবা নিচের বাটনে চাপ দিয়ে নিজের অভ্যাস তৈরি করুন।',
+            'No habits started yet. Chat with SHUCHONA to get personalized AI habit suggestions, or tap Add Habit to create your own.',
+          )
+        : s.tr(
+            'আজ আপনি মোট ${s.formatDigits(habits.length.toString())}টি অভ্যাসের মধ্যে ${s.formatDigits(doneCount.toString())}টি সম্পন্ন করেছেন। আপনার সর্বোচ্চ ধারাবাহিকতা ${s.formatDigits(longestStreak.toString())} দিন। মনে রাখবেন, পরপর ২ দিন মিস হলে স্ট্রিক ভেঙে যাবে।',
+            'Today you completed $doneCount out of ${habits.length} habits. Your best streak is $longestStreak days. Remember, streaks break only if you miss 2 days in a row.',
+          );
+
+    final gutter = ((MediaQuery.sizeOf(context).width - 880) / 2).clamp(
+      16.0,
+      double.infinity,
     );
 
     return Scaffold(
       appBar: ShuchonaAppBar(
         title: s.tr('অভ্যাস ও স্ট্রিক ট্র্যাকার', 'Habit & Streak Tracker'),
-        showBackButton: showBackButton,
+        showBackButton: widget.showBackButton,
       ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _showAddHabitDialog(context, ref, s),
@@ -60,14 +92,9 @@ class HabitTrackerScreen extends ConsumerWidget {
         label: Text(s.tr('নতুন অভ্যাস', 'Add Habit')),
       ),
       body: ListView(
-        padding: EdgeInsets.fromLTRB(
-          ((MediaQuery.sizeOf(context).width - 880) / 2).clamp(16.0, double.infinity),
-          14,
-          ((MediaQuery.sizeOf(context).width - 880) / 2).clamp(16.0, double.infinity),
-          100,
-        ),
+        padding: EdgeInsets.fromLTRB(gutter, 14, gutter, 100),
         children: [
-          // Progress Summary Header
+          // 1. Progress Summary Header
           AccessibleCard(
             backgroundColor: isDark
                 ? AppColors.darkEmeraldBg
@@ -93,11 +120,11 @@ class HabitTrackerScreen extends ConsumerWidget {
                         children: [
                           SeverityBadge(
                             label: s.tr(
-                              'অফলাইন সংরক্ষণ চালু',
-                              'Offline Cached',
+                              '২ দিন পরপর মিস করলে স্ট্রিক ভাঙে',
+                              'Breaks after 2 missed days in a row',
                             ),
                             tone: BadgeTone.emeraldSafe,
-                            icon: Icons.offline_pin_rounded,
+                            icon: Icons.local_fire_department_rounded,
                           ),
                           const SizedBox(height: 6),
                           Text(
@@ -110,8 +137,8 @@ class HabitTrackerScreen extends ConsumerWidget {
                           const SizedBox(height: 4),
                           Text(
                             s.tr(
-                              'প্রতিদিন ছোট অভ্যাস গড়ে তুলুন (সম্পূর্ণ গোপন)',
-                              'Build healthy daily habits privately on your phone',
+                              '১ দিন মিস হলেও স্ট্রিক টিকে থাকবে — পরপর ২ দিন মিস হলে নতুন করে শুরু হবে।',
+                              'Missing 1 day keeps your streak alive; missing 2 consecutive days resets it.',
                             ),
                             style: Theme.of(context).textTheme.bodySmall,
                           ),
@@ -132,15 +159,52 @@ class HabitTrackerScreen extends ConsumerWidget {
               ],
             ),
           ),
+          const SizedBox(height: 18),
+
+          // 2. AI HABIT SUGGESTIONS BASED ON USER'S CHATS (Groq API)
+          _AiSuggestionsSection(
+            aiState: aiState,
+            hasUserChats: hasUserChats,
+            s: s,
+            primary: primary,
+            isDark: isDark,
+            onRefresh: () => ref
+                .read(aiHabitSuggestionsProvider.notifier)
+                .generateSuggestions(),
+            onAccept: (suggestion) async {
+              await ref
+                  .read(habitTrackerProvider.notifier)
+                  .startSuggestedHabit(suggestion);
+              ref
+                  .read(aiHabitSuggestionsProvider.notifier)
+                  .dismissSuggestion(suggestion.id);
+              if (!context.mounted) return;
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  backgroundColor: AppColors.secondaryEmeraldDark,
+                  content: Text(
+                    s.tr(
+                      '"${suggestion.titleBn}" অভ্যাসটি শুরু হয়েছে!',
+                      'Started habit "${suggestion.titleEn}"!',
+                    ),
+                  ),
+                ),
+              );
+            },
+            onDismiss: (id) => ref
+                .read(aiHabitSuggestionsProvider.notifier)
+                .dismissSuggestion(id),
+            onOpenChat: () => context.push('/chatbot'),
+          ),
           const SizedBox(height: 20),
 
-          // Section 1: Empty State or Dynamic User Habits
+          // 3. Active User Habits (or Empty State)
           if (habits.isEmpty) ...[
             AccessibleCard(
               padding: const EdgeInsets.all(22),
               child: Column(
                 children: [
-                  Icon(
+                  const Icon(
                     Icons.eco_rounded,
                     size: 48,
                     color: AppColors.secondaryEmerald,
@@ -148,8 +212,8 @@ class HabitTrackerScreen extends ConsumerWidget {
                   const SizedBox(height: 12),
                   Text(
                     s.tr(
-                      'এখনো কোনো অভ্যাস যোগ করা হয়নি',
-                      'No habits added yet',
+                      'এখনো কোনো অভ্যাস শুরু করা হয়নি',
+                      'No active habits yet',
                     ),
                     style: Theme.of(context).textTheme.titleLarge,
                     textAlign: TextAlign.center,
@@ -157,8 +221,8 @@ class HabitTrackerScreen extends ConsumerWidget {
                   const SizedBox(height: 6),
                   Text(
                     s.tr(
-                      'আপনার নিজের দৈনিক সুস্থ অভ্যাস বা ক্ষতিকর অভ্যাস ত্যাগের লক্ষ্য যোগ করুন।',
-                      'Add your own healthy daily routine or a harmful habit you want to quit.',
+                      'উপরের AI সাজেশন থেকে যেকোনো অভ্যাস শুরু করুন অথবা নিজের মতো করে নতুন অভ্যাস যোগ করুন।',
+                      'Start an AI-suggested habit above or create your own custom daily habit.',
                     ),
                     style: Theme.of(context).textTheme.bodyMedium,
                     textAlign: TextAlign.center,
@@ -168,7 +232,7 @@ class HabitTrackerScreen extends ConsumerWidget {
                     onPressed: () => _showAddHabitDialog(context, ref, s),
                     icon: const Icon(Icons.add_rounded),
                     label: Text(
-                      s.tr('প্রথম অভ্যাস যোগ করুন', 'Add Your First Habit'),
+                      s.tr('নিজে অভ্যাস যোগ করুন', 'Create a Habit Manually'),
                     ),
                   ),
                 ],
@@ -187,8 +251,7 @@ class HabitTrackerScreen extends ConsumerWidget {
                 accent: AppColors.secondaryEmerald,
                 onToggle: (id) =>
                     ref.read(habitTrackerProvider.notifier).toggleHabitToday(id),
-                onDelete: (id) =>
-                    ref.read(habitTrackerProvider.notifier).removeHabit(id),
+                onDelete: (item) => _deleteHabit(context, ref, item, s),
               ),
               const SizedBox(height: 20),
             ],
@@ -228,12 +291,31 @@ class HabitTrackerScreen extends ConsumerWidget {
                 accent: primary,
                 onToggle: (id) =>
                     ref.read(habitTrackerProvider.notifier).toggleHabitToday(id),
-                onDelete: (id) =>
-                    ref.read(habitTrackerProvider.notifier).removeHabit(id),
+                onDelete: (item) => _deleteHabit(context, ref, item, s),
               ),
             ],
           ],
         ],
+      ),
+    );
+  }
+
+  Future<void> _deleteHabit(
+    BuildContext context,
+    WidgetRef ref,
+    HabitItem item,
+    AppStrings s,
+  ) async {
+    await ref.read(habitTrackerProvider.notifier).removeHabit(item.id);
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          s.tr(
+            '"${item.titleBn}" অভ্যাসটি মুছে ফেলা হয়েছে।',
+            'Deleted habit "${item.titleEn}".',
+          ),
+        ),
       ),
     );
   }
@@ -246,7 +328,7 @@ class HabitTrackerScreen extends ConsumerWidget {
     final titleCtrl = TextEditingController();
     var selectedKind = HabitKind.buildHealthy;
     var selectedEmoji = '🌿';
-    final emojis = ['🌿', '🥗', '🧘‍♀️', '🥛', '🚶‍♀️', '🚭', '🍃', '😴'];
+    final emojis = ['🌿', '💧', '🥗', '🧘‍♀️', '🚶‍♀️', '😴', '📵', '🍵'];
 
     await showModalBottomSheet<void>(
       context: context,
@@ -302,8 +384,8 @@ class HabitTrackerScreen extends ConsumerWidget {
                 decoration: InputDecoration(
                   labelText: s.tr('অভ্যাসের নাম লিখুন', 'Habit Name'),
                   hintText: s.tr(
-                    'যেমন: সকালে শাকসবজি খাওয়া',
-                    'e.g. Morning stretching',
+                    'যেমন: প্রতিদিন ৮ গ্লাস পানি পান করা',
+                    'e.g. Drink 8 glasses of water daily',
                   ),
                 ),
               ),
@@ -336,7 +418,7 @@ class HabitTrackerScreen extends ConsumerWidget {
                       );
                   Navigator.of(ctx).pop();
                 },
-                child: Text(s.tr('অভ্যাস সংরক্ষণ করুন', 'Save Habit')),
+                child: Text(s.tr('অভ্যাস শুরু করুন', 'Start Habit')),
               ),
             ],
           ),
@@ -344,6 +426,222 @@ class HabitTrackerScreen extends ConsumerWidget {
       ),
     );
     titleCtrl.dispose();
+  }
+}
+
+class _AiSuggestionsSection extends StatelessWidget {
+  const _AiSuggestionsSection({
+    required this.aiState,
+    required this.hasUserChats,
+    required this.s,
+    required this.primary,
+    required this.isDark,
+    required this.onRefresh,
+    required this.onAccept,
+    required this.onDismiss,
+    required this.onOpenChat,
+  });
+
+  final AiHabitSuggestionsState aiState;
+  final bool hasUserChats;
+  final AppStrings s;
+  final Color primary;
+  final bool isDark;
+  final VoidCallback onRefresh;
+  final void Function(SuggestedHabit suggestion) onAccept;
+  final void Function(String id) onDismiss;
+  final VoidCallback onOpenChat;
+
+  @override
+  Widget build(BuildContext context) {
+    return AccessibleCard(
+      backgroundColor: isDark
+          ? AppColors.darkTealBg
+          : AppColors.primaryTealLight.withValues(alpha: 0.75),
+      borderColor: primary.withValues(alpha: 0.4),
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.auto_awesome_rounded, color: primary, size: 22),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  s.tr(
+                    'আপনার চ্যাট অনুযায়ী AI অভ্যাস সাজেশন',
+                    'AI Habit Suggestions From Your Chats',
+                  ),
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+              ),
+              if (hasUserChats)
+                IconButton(
+                  tooltip: s.tr('নতুন সাজেশন নিন', 'Refresh AI suggestions'),
+                  onPressed: aiState.isLoading ? null : onRefresh,
+                  icon: const Icon(Icons.refresh_rounded),
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          if (!hasUserChats) ...[
+            Text(
+              s.tr(
+                'আপনার স্বাস্থ্য লক্ষণ বা মানসিক চাপ নিয়ে সূচনার সাথে চ্যাট করুন — আপনার কথোপকথন বুঝে AI এখানে উপযোগী দৈনিক অভ্যাস সাজেস্ট করবে।',
+                'Chat with SHUCHONA about your symptoms or stress — AI will dynamically suggest tailored daily habits here based on your conversations.',
+              ),
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              onPressed: onOpenChat,
+              icon: const Icon(Icons.chat_bubble_rounded, size: 18),
+              label: Text(
+                s.tr('সূচনার সাথে চ্যাট করুন', 'Chat with SHUCHONA'),
+              ),
+            ),
+          ] else if (aiState.isLoading) ...[
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                const SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2.5),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    s.tr(
+                      'আপনার চ্যাট বিশ্লেষণ করে AI উপযোগী অভ্যাস তৈরি করছে...',
+                      'AI is reading your chats to suggest personalized health habits...',
+                    ),
+                    style: Theme.of(context).textTheme.bodyMedium,
+                  ),
+                ),
+              ],
+            ),
+          ] else if (aiState.errorEn != null) ...[
+            Text(
+              s.tr(aiState.errorBn ?? '', aiState.errorEn ?? ''),
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: onRefresh,
+              icon: const Icon(Icons.refresh_rounded, size: 18),
+              label: Text(s.tr('আবার চেষ্টা করুন', 'Try Again')),
+            ),
+          ] else if (aiState.suggestions.isEmpty) ...[
+            Text(
+              s.tr(
+                'আপনার সাম্প্রতিক চ্যাট থেকে নতুন AI অভ্যাস সাজেশন দেখতে নিচের বাটনে চাপ দিন।',
+                'Tap below to generate fresh AI habit ideas from your latest chats.',
+              ),
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 10),
+            FilledButton.icon(
+              onPressed: onRefresh,
+              icon: const Icon(Icons.auto_awesome_rounded, size: 18),
+              label: Text(
+                s.tr('AI অভ্যাস সাজেশন তৈরি করুন', 'Generate AI Habit Suggestions'),
+              ),
+            ),
+          ] else ...[
+            Text(
+              s.tr(
+                'যেকোনো একটিতে "+ শুরু করুন" চাপলেই আপনার অভ্যাস ও স্ট্রিক চালু হয়ে যাবে:',
+                'Tap "+ Start" on any suggestion to begin tracking it and building your streak:',
+              ),
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 10),
+            ...aiState.suggestions.map((sug) {
+              final title = s.tr(sug.titleBn, sug.titleEn);
+              final reason = s.tr(sug.reasonBn, sug.reasonEn);
+              return Container(
+                margin: const EdgeInsets.only(bottom: 10),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: isDark ? AppColors.darkCard : Colors.white,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(sug.emoji, style: const TextStyle(fontSize: 26)),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                title,
+                                style: Theme.of(context).textTheme.titleSmall
+                                    ?.copyWith(fontWeight: FontWeight.w800),
+                              ),
+                              if (reason.isNotEmpty) ...[
+                                const SizedBox(height: 2),
+                                Text(
+                                  reason,
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: s.tr('বাদ দিন', 'Dismiss'),
+                          visualDensity: VisualDensity.compact,
+                          onPressed: () => onDismiss(sug.id),
+                          icon: const Icon(Icons.close_rounded, size: 18),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        FilledButton.icon(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: AppColors.secondaryEmeraldDark,
+                            foregroundColor: Colors.white,
+                            minimumSize: const Size(56, 38),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 8,
+                            ),
+                          ),
+                          onPressed: () => onAccept(sug),
+                          icon: const Icon(Icons.add_rounded, size: 18),
+                          label: Text(s.tr('শুরু করুন', 'Start Habit')),
+                        ),
+                        const SizedBox(width: 8),
+                        TtsListenButton(
+                          textToSpeak: '$title। $reason',
+                          compact: true,
+                          tag: 'sug_${sug.id}',
+                          labelOverride: s.tr('শুনুন', 'Listen'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              );
+            }),
+          ],
+        ],
+      ),
+    );
   }
 }
 
@@ -360,7 +658,7 @@ class _HabitGrid extends StatelessWidget {
   final AppStrings s;
   final Color accent;
   final void Function(String id) onToggle;
-  final void Function(String id) onDelete;
+  final void Function(HabitItem item) onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -379,8 +677,10 @@ class _HabitGrid extends StatelessWidget {
                     ? AppColors.darkEmeraldBg
                     : AppColors.secondaryEmeraldLight)
               : null,
-          borderColor: done ? AppColors.secondaryEmerald : null,
-          borderWidth: done ? 2 : 1,
+          borderColor: done
+              ? AppColors.secondaryEmerald
+              : (item.missedOneDayWarning ? AppColors.cautionAmber : null),
+          borderWidth: done || item.missedOneDayWarning ? 2 : 1,
           padding: const EdgeInsets.all(14),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -388,10 +688,36 @@ class _HabitGrid extends StatelessWidget {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(item.emoji, style: const TextStyle(fontSize: 32)),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(item.emoji, style: const TextStyle(fontSize: 30)),
+                      if (item.aiSuggested) ...[
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: accent.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            '✨ AI',
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w800,
+                              color: accent,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
                   AnimatedScale(
-                    scale: done ? 1.1 : 1.0,
-                    duration: const Duration(milliseconds: 220),
+                    scale: done ? 1.08 : 1.0,
+                    duration: const Duration(milliseconds: 200),
                     child: Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 8,
@@ -403,18 +729,13 @@ class _HabitGrid extends StatelessWidget {
                             : accent.withValues(alpha: 0.14),
                         borderRadius: BorderRadius.circular(10),
                       ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            '🔥 ${s.formatDigits(item.streakDays.toString())}',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w900,
-                              fontSize: 13,
-                              color: done ? AppColors.darkCanvas : accent,
-                            ),
-                          ),
-                        ],
+                      child: Text(
+                        '🔥 ${s.formatDigits(item.streakDays.toString())} ${s.tr("দিন", "d")}',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w900,
+                          fontSize: 13,
+                          color: done ? AppColors.darkCanvas : accent,
+                        ),
                       ),
                     ),
                   ),
@@ -428,8 +749,54 @@ class _HabitGrid extends StatelessWidget {
                   color: Theme.of(context).colorScheme.onSurface,
                 ),
               ),
-              const SizedBox(height: 3),
-              Text(sub, style: Theme.of(context).textTheme.bodySmall),
+              if (sub.isNotEmpty) ...[
+                const SizedBox(height: 3),
+                Text(sub, style: Theme.of(context).textTheme.bodySmall),
+              ],
+              if (item.missedOneDayWarning) ...[
+                const SizedBox(height: 6),
+                Text(
+                  s.tr(
+                    '⚠️ গতকাল মিস হয়েছে — আজ করলে স্ট্রিক টিকে থাকবে!',
+                    '⚠️ Missed yesterday — check in today to keep your streak!',
+                  ),
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: AppColors.cautionAmberDark,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ] else if (item.streakBroken) ...[
+                const SizedBox(height: 6),
+                Text(
+                  s.tr(
+                    '২ দিন পরপর মিস হওয়ায় স্ট্রিক রিসেট হয়েছে — আজ থেকে আবার শুরু করুন!',
+                    'Missed 2 days in a row — tap today to start a fresh streak!',
+                  ),
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: AppColors.alertCrimson,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+              const SizedBox(height: 8),
+              // Last 7 days visual check-in dots
+              Row(
+                children: item.weeklyHistory.map((checked) {
+                  return Container(
+                    width: 10,
+                    height: 10,
+                    margin: const EdgeInsets.only(right: 5),
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: checked
+                          ? AppColors.secondaryEmerald
+                          : Theme.of(
+                              context,
+                            ).colorScheme.outline.withValues(alpha: 0.3),
+                    ),
+                  );
+                }).toList(),
+              ),
               const SizedBox(height: 8),
               Wrap(
                 spacing: 8,
@@ -452,7 +819,7 @@ class _HabitGrid extends StatelessWidget {
                       Text(
                         done
                             ? s.tr('সম্পন্ন', 'Done')
-                            : s.tr('ট্যাপ করুন', 'Tap'),
+                            : s.tr('ট্যাপ করুন', 'Check in'),
                         style: Theme.of(context).textTheme.labelSmall?.copyWith(
                           fontWeight: FontWeight.w800,
                           color: done ? AppColors.secondaryEmerald : null,
@@ -467,8 +834,8 @@ class _HabitGrid extends StatelessWidget {
                     tag: 'habit_${item.id}',
                   ),
                   IconButton(
-                    tooltip: s.tr('মুছুন', 'Delete'),
-                    onPressed: () => onDelete(item.id),
+                    tooltip: s.tr('অভ্যাস মুছুন', 'Delete habit'),
+                    onPressed: () => onDelete(item),
                     icon: const Icon(Icons.delete_outline_rounded, size: 20),
                   ),
                 ],

@@ -84,5 +84,35 @@ STRICT RULES:
 5. If a medicine name is smudged, blurry, or hard to read, set ocrConfidence below 0.80 (e.g., 0.70) so the app prompts the user to double-check with a pharmacist.
 6. Plain text inside all JSON string values (no Markdown ** or ###).
 ''';
+
+  static String habitSuggestionsPrompt({
+    required List<String> existingHabitTitles,
+  }) => '''
+You are SHUCHONA (সূচনা), a caring AI health & wellness companion for women.
+Read the user's recent health/wellness chat messages below and dynamically suggest 3 to 4 practical, realistic daily habits that directly help with the symptoms, health goals, or stress she talked about.
+
+Existing habits she is ALREADY tracking (DO NOT repeat these):
+${existingHabitTitles.isEmpty ? 'None yet' : existingHabitTitles.join(', ')}
+
+Return ONLY valid JSON with NO markdown fences and NO text outside JSON, using this exact schema:
+{
+  "habits": [
+    {
+      "titleBn": "short actionable Bangla habit title (max 6 words)",
+      "titleEn": "short actionable English habit title (max 6 words)",
+      "reasonBn": "1 short Bangla sentence explaining how this helps based on her chat",
+      "reasonEn": "1 short English sentence explaining how this helps based on her chat",
+      "emoji": "single relevant emoji like 💧, 🥬, 😴, 🧘‍♀️, 🚶‍♀️, ☀️, 📵, 🍵",
+      "kind": "buildHealthy | quitHarmful"
+    }
+  ]
+}
+
+RULES:
+1. Tailor every suggestion directly to what she actually discussed in her chats (e.g., hair fall -> iron-rich food / protein / stress sleep; irregular periods -> 20-min walk / reduce excess sugar; anxiety/stress -> 5-min 4-4-6 breathing / screen-free bedtime; fatigue -> hydration / balanced breakfast).
+2. Keep habits gentle, safe, non-medical lifestyle actions (never suggest prescription drugs).
+3. Never duplicate habits she already tracks.
+4. Plain text only (no ** or ###).
+''';
 }
 

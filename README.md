@@ -12,11 +12,11 @@ Built with **Flutter (Material 3)**, **Riverpod**, **GoRouter**, **Hive**, **Goo
 
 ## Download & Install on Android (Direct APK)
 
-[![Download SHUCHONA Android APK](https://img.shields.io/badge/Download_APK-SHUCHONA_v1.0.0_(39.7_MB)-0D6E6E?style=for-the-badge&logo=android&logoColor=white)](https://github.com/tasmia-tasnim/shuchona/raw/main/releases/SHUCHONA-v1.0.0.apk)
+[![Download SHUCHONA Android APK](https://img.shields.io/badge/Download_APK-SHUCHONA_v1.0.0_(39.8_MB)-0D6E6E?style=for-the-badge&logo=android&logoColor=white)](https://github.com/tasmia-tasnim/shuchona/raw/main/releases/SHUCHONA-v1.0.0.apk)
 
 - **Direct APK Link:** [releases/SHUCHONA-v1.0.0.apk](https://github.com/tasmia-tasnim/shuchona/raw/main/releases/SHUCHONA-v1.0.0.apk)
 - **Compatibility:** Android 7.0+ (`minSdk 24`, `targetSdk 36` — supports both 64-bit `arm64-v8a` and 32-bit `armeabi-v7a`)
-- **SHA-256:** `36bc490b487df40b41401667afaefc4837d9d108629173f0b52361122f5a66cc`
+- **SHA-256:** `494158f00863a7e8fee4a5b795ec65dfba4030f178bc83a303319ede038ec09a`
 
 ### Installation Steps on Any Android Phone
 1. Tap the **Download APK** button above on your Android device to download `SHUCHONA-v1.0.0.apk`.
@@ -29,7 +29,7 @@ Built with **Flutter (Material 3)**, **Riverpod**, **GoRouter**, **Hive**, **Goo
 - **SHUCHONA AI Chat (Bangla & English):** Real multi-turn AI companion focused strictly on healthcare, symptoms, mental stress, friendly emotional support, and pleasantries—asks follow-up questions before offering a possible AI assessment (always noting it is an AI diagnosis, not a real medical diagnosis). Includes a **top-of-chat Female Voice Aloud toggle** that auto-detects Bangla and English.
 - **Any-Prescription Photo Reader (AI Vision):** Upload any handwritten or printed prescription photo to get a basic plain-language description of each medicine, how many days to take it, dosage schedule, DDI safety checks, and one-tap voice dosage reminders.
 - **Dynamic Accounts & Google Sheets Database:** Real Register & Login with SHA-256 password hashing and zero dummy data. Connect your Google Sheet in 60 seconds using [google_apps_script/Code.gs](google_apps_script/Code.gs) (see [google_apps_script/SETUP.md](google_apps_script/SETUP.md)).
-- **Habit Tracker, Mental Wellness & Stress SOS:** Create your own daily habits, log real daily moods, use 4-4-6 calming breathing exercises, and find nearby clinics & voice reminders.
+- **AI-Powered Habit Tracker, Mental Wellness & Stress SOS:** Dynamically suggests personalized daily habits from your AI chats (via Groq API), lets you manually create or delete habits, maintains real calendar streaks (breaking only if missed 2 days in a row), logs real daily moods, and offers 4-4-6 calming breathing exercises and clinic/reminder tools.
 - **Responsive Web & Desktop UI:** Adaptive left sidebar, split Login/Register showcase, and centered chat layout ready for **Vercel** deployment.
 
 ---
