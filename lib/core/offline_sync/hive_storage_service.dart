@@ -19,10 +19,10 @@ class HiveStorageService {
       await Hive.initFlutter();
       await Future.wait([
         Hive.openBox<dynamic>(AppConstants.boxProfile),
+        Hive.openBox<dynamic>(AppConstants.boxUsers),
         Hive.openBox<dynamic>(AppConstants.boxHabits),
         Hive.openBox<dynamic>(AppConstants.boxMoods),
         Hive.openBox<dynamic>(AppConstants.boxSyncQueue),
-        Hive.openBox<dynamic>(AppConstants.boxBlood),
         Hive.openBox<dynamic>(AppConstants.boxPrescriptions),
         Hive.openBox<dynamic>(AppConstants.boxReminders),
       ]);

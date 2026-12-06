@@ -154,7 +154,7 @@ class FindCareNotifier extends StateNotifier<FindCareState> {
       );
       if (launched) return true;
       if (await canLaunchUrl(uri)) {
-        return launchUrl(uri);
+        return await launchUrl(uri);
       }
     } catch (e) {
       debugPrint('Dialer launch note: $e');

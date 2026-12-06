@@ -4,17 +4,17 @@ import 'package:go_router/go_router.dart';
 import 'package:shuchona/core/constants/app_constants.dart';
 import 'package:shuchona/core/localization/app_strings.dart';
 import 'package:shuchona/core/offline_sync/app_state_providers.dart';
-import 'package:shuchona/core/offline_sync/firebase_bootstrap_service.dart';
+import 'package:shuchona/core/offline_sync/google_sheets_db_service.dart';
 import 'package:shuchona/core/offline_sync/notification_service.dart';
 import 'package:shuchona/core/theme/app_colors.dart';
 import 'package:shuchona/core/tts_stt/tts_listen_button.dart';
 import 'package:shuchona/core/tts_stt/voice_service.dart';
 import 'package:shuchona/core/widgets/accessible_card.dart';
+import 'package:shuchona/core/widgets/severity_badge.dart';
 import 'package:shuchona/core/widgets/shuchona_logo.dart';
-import 'package:shuchona/features/blood_alert/blood_alert_provider.dart';
 
-/// Module 1: Authentication (Phone OTP / Email / Instant Offline Demo Mode)
-/// + Mandatory Audio-Visual Informed Data Consent Screen before saving any data.
+/// Module 1: Real Dynamic Register & Login backed by Google Sheets Database
+/// (with per-user Hive persistence and mandatory Privacy Consent).
 class OnboardingScreen extends ConsumerStatefulWidget {
   const OnboardingScreen({super.key});
 
@@ -23,118 +23,193 @@ class OnboardingScreen extends ConsumerStatefulWidget {
 }
 
 class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
-  bool _usePhoneOtp = true;
-  bool _otpSent = false;
+  bool _isRegisterMode = false;
   bool _isBusy = false;
-  bool _autoPlayedConsent = false;
+  bool _showPassword = false;
+  bool _showConfirmPassword = false;
   bool _consentChecked = false;
+  bool _showSheetsConfig = false;
+  String? _errorText;
+  String _selectedUpazila = AppConstants.bangladeshUpazilas.first;
 
-  final _phoneController = TextEditingController(text: '+880 1712-345678');
-  final _otpController = TextEditingController(text: '123456');
-  final _emailController = TextEditingController();
+  final _nameController = TextEditingController();
+  final _identifierController = TextEditingController();
   final _passwordController = TextEditingController();
+  final _confirmPasswordController = TextEditingController();
+  final _sheetsUrlController = TextEditingController(
+    text: GoogleSheetsDbService.instance.webAppUrl,
+  );
 
   @override
   void dispose() {
-    _phoneController.dispose();
-    _otpController.dispose();
-    _emailController.dispose();
+    _nameController.dispose();
+    _identifierController.dispose();
     _passwordController.dispose();
+    _confirmPasswordController.dispose();
+    _sheetsUrlController.dispose();
     super.dispose();
   }
 
-  Future<void> _handlePhoneSignIn() async {
-    if (!_otpSent) {
-      setState(() => _otpSent = true);
-      return;
-    }
-    setState(() => _isBusy = true);
-    await Future<void>.delayed(const Duration(milliseconds: 350));
-    await ref
-        .read(userSessionProvider.notifier)
-        .authenticate(
-          identifier: _phoneController.text.trim().isEmpty
-              ? '+880 1712-345678'
-              : _phoneController.text.trim(),
-          isDemoMode: !DemoFallbackService.instance.isFirebaseConnected,
+  Future<void> _submitAuth() async {
+    final s = AppStrings(ref.read(localeProvider));
+    setState(() => _errorText = null);
+
+    final identifier = _identifierController.text.trim();
+    final password = _passwordController.text.trim();
+
+    if (identifier.isEmpty || identifier.length < 4) {
+      setState(() {
+        _errorText = s.tr(
+          'অনুগ্রহ করে আপনার সঠিক ইমেইল বা মোবাইল নম্বর লিখুন।',
+          'Please enter a valid email address or mobile number.',
         );
-    if (mounted) setState(() => _isBusy = false);
-  }
-
-  Future<void> _handleEmailSignIn() async {
-    final email = _emailController.text.trim();
-    final pass = _passwordController.text.trim();
-    if (email.isEmpty || pass.length < 4) {
-      final s = AppStrings(ref.read(localeProvider));
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            s.tr(
-              'অনুগ্রহ করে সঠিক ইমেইল ও কমপক্ষে ৪ অক্ষরের পাসওয়ার্ড দিন।',
-              'Please enter a valid email and a password of at least 4 characters.',
-            ),
-          ),
-        ),
-      );
+      });
       return;
     }
-    setState(() => _isBusy = true);
-    final res = await DemoFallbackService.instance.signInEmailOrDemo(
-      email: email,
-      password: pass,
-    );
-    await ref
-        .read(userSessionProvider.notifier)
-        .authenticate(identifier: email, isDemoMode: res.isLocalFallback);
-    if (mounted) setState(() => _isBusy = false);
-  }
 
-  Future<void> _handleInstantDemoMode() async {
-    setState(() => _isBusy = true);
-    await ref
-        .read(userSessionProvider.notifier)
-        .authenticate(identifier: 'SHG Demo Member (Savar)', isDemoMode: true);
-    if (mounted) setState(() => _isBusy = false);
-  }
+    if (password.length < 4) {
+      setState(() {
+        _errorText = s.tr(
+          'পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে।',
+          'Password must be at least 4 characters long.',
+        );
+      });
+      return;
+    }
 
-  Future<void> _acceptConsentAndEnter() async {
+    if (_isRegisterMode) {
+      final fullName = _nameController.text.trim();
+      if (fullName.isEmpty) {
+        setState(() {
+          _errorText = s.tr(
+            'অনুগ্রহ করে আপনার পূর্ণ নাম লিখুন।',
+            'Please enter your full name.',
+          );
+        });
+        return;
+      }
+      if (password != _confirmPasswordController.text.trim()) {
+        setState(() {
+          _errorText = s.tr(
+            'পাসওয়ার্ড দুটি মেলেনি। আবার পরীক্ষা করুন।',
+            'Passwords do not match. Please check again.',
+          );
+        });
+        return;
+      }
+      if (!_consentChecked) {
+        setState(() {
+          _errorText = s.tr(
+            'অ্যাকাউন্ট তৈরি করতে গোপনীয়তা ও AI স্বাস্থ্য সতর্কতায় সম্মতি দিন।',
+            'Please agree to the privacy notice and AI disclaimer to register.',
+          );
+        });
+        return;
+      }
+
+      setState(() => _isBusy = true);
+      final res = await ref.read(userSessionProvider.notifier).register(
+            fullName: fullName,
+            identifier: identifier,
+            password: password,
+            upazila: _selectedUpazila,
+          );
+      if (!mounted) return;
+      setState(() => _isBusy = false);
+
+      if (!res.success) {
+        setState(() {
+          _errorText = s.tr(
+            res.errorBn ?? 'নিবন্ধন করা যায়নি।',
+            res.errorEn ?? 'Registration failed.',
+          );
+        });
+        return;
+      }
+
+      await ref.read(voiceControllerProvider.notifier).stopSpeaking();
+      await NotificationService.instance.requestPermissions();
+      if (mounted) {
+        context.go('/home');
+      }
+      return;
+    }
+
+    // Login flow
+    setState(() => _isBusy = true);
+    final res = await ref.read(userSessionProvider.notifier).login(
+          identifier: identifier,
+          password: password,
+        );
+    if (!mounted) return;
+    setState(() => _isBusy = false);
+
+    if (!res.success) {
+      setState(() {
+        _errorText = s.tr(
+          res.errorBn ?? 'লগইন ব্যর্থ হয়েছে।',
+          res.errorEn ?? 'Login failed.',
+        );
+      });
+      return;
+    }
+
     await ref.read(voiceControllerProvider.notifier).stopSpeaking();
-    await ref.read(userSessionProvider.notifier).acceptInformedConsent();
-    // Request Android 13+ notification permission right after consent so
-    // medication voice alarms and emergency Blood SOS alerts work immediately.
     await NotificationService.instance.requestPermissions();
     if (mounted) {
       context.go('/home');
     }
   }
 
+  Future<void> _saveSheetsUrl() async {
+    final s = AppStrings(ref.read(localeProvider));
+    final url = _sheetsUrlController.text.trim();
+    if (url.isNotEmpty && !url.startsWith('https://script.google.com/')) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            s.tr(
+              'সঠিক Google Apps Script Web App URL দিন (https://script.google.com/.../exec)',
+              'Please enter a valid Google Apps Script Web App URL (https://script.google.com/.../exec)',
+            ),
+          ),
+        ),
+      );
+      return;
+    }
+    await GoogleSheetsDbService.instance.setWebAppUrl(url);
+    if (!mounted) return;
+    setState(() => _showSheetsConfig = false);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor: AppColors.secondaryEmeraldDark,
+        content: Text(
+          url.isNotEmpty
+              ? s.tr(
+                  'Google Sheets ডাটাবেজ সংযুক্ত হয়েছে!',
+                  'Connected to your Google Sheets database!',
+                )
+              : s.tr(
+                  'Google Sheets URL মুছে ফেলা হয়েছে।',
+                  'Cleared Google Sheets Web App URL.',
+                ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final locale = ref.watch(localeProvider);
     final isDark = ref.watch(highContrastDarkProvider);
-    final session = ref.watch(userSessionProvider);
     final s = AppStrings(locale);
-
-    final showingConsent =
-        session.isAuthenticated && !session.hasGivenInformedConsent;
-
-    final consentSpeechText = s.tr(
-      'সূচনায় স্বাগতম। আপনার ব্যক্তিগত তথ্য আমাদের কাছে সম্পূর্ণ নিরাপদ। আপনার কোনো স্বাস্থ্য তথ্য বা অভ্যাস কখনো অন্য কাউকে দেখানো হয় না — সব তথ্য আপনার ফোনেই গোপন রাখা হয়। সূচনা শুধুমাত্র প্রাথমিক স্বাস্থ্য তথ্য দেয়, কোনো ডাক্তারি চিকিৎসা নয়। আপনি রাজি থাকলে নিচের সম্মতি বাটনে চাপ দিন।',
-      'Welcome to SHUCHONA. Your health data stays private and protected on your device and is never shared with anyone. SHUCHONA provides educational AI guidance only, not medical diagnoses. Tap I Agree and Continue if you consent.',
-    );
-
-    if (showingConsent && !_autoPlayedConsent) {
-      _autoPlayedConsent = true;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) {
-          ref
-              .read(voiceControllerProvider.notifier)
-              .speak(consentSpeechText, locale: locale, tag: 'consent_audio');
-        }
-      });
-    }
-
     final primary = isDark ? AppColors.darkAccentBlue : AppColors.primaryTeal;
+    final sheetsConnected = GoogleSheetsDbService.instance.isGoogleSheetsConnected;
+
+    final introSpeech = s.tr(
+      'সূচনায় স্বাগতম — নারীদের স্বাস্থ্য, মানসিক প্রশান্তি ও প্রেসক্রিপশন সহায়তার বিশ্বস্ত AI সাথী। শুরু করতে লগইন করুন অথবা নতুন অ্যাকাউন্ট নিবন্ধন করুন।',
+      'Welcome to SHUCHONA — your caring AI companion for women’s healthcare, mental support, and prescription guidance. Log in or register a new account to get started.',
+    );
 
     return Scaffold(
       appBar: AppBar(
@@ -170,451 +245,557 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         ],
       ),
       body: SafeArea(
-        child: SingleChildScrollView(
-          padding: EdgeInsets.symmetric(
-            horizontal: ((MediaQuery.sizeOf(context).width - 560) / 2).clamp(
-              16.0,
-              double.infinity,
-            ),
-            vertical: 20,
-          ),
-          child: showingConsent
-              ? _buildConsentStep(
-                  context,
-                  s: s,
-                  primary: primary,
-                  isDark: isDark,
-                  consentSpeechText: consentSpeechText,
-                )
-              : _buildAuthStep(context, s: s, primary: primary, isDark: isDark),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildAuthStep(
-    BuildContext context, {
-    required AppStrings s,
-    required Color primary,
-    required bool isDark,
-  }) {
-    final introSpeech = s.tr(
-      'সূচনা — বাংলাদেশের গ্রামীণ নারী ও যুব সমাজের জন্য অফলাইন বাংলা ভয়েস ও প্রেসক্রিপশন স্বাস্থ্য সাথী। শুরু করতে ফোন নম্বর দিন অথবা নিচের অফলাইন ডেমো মোড বাটনে চাপ দিন।',
-      'SHUCHONA — Offline-first Bangla voice and vision AI healthcare companion for rural women’s self-help groups and youth in Bangladesh. Sign in with phone or email, or tap Continue in Offline Demo Mode.',
-    );
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        // Hero Brand Header
-        AccessibleCard(
-          backgroundColor: isDark
-              ? AppColors.darkTealBg
-              : AppColors.primaryTealLight,
-          borderColor: primary.withValues(alpha: 0.4),
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final isWideWeb = constraints.maxWidth >= 900;
+            final brandCard = AccessibleCard(
+              backgroundColor: isDark
+                  ? AppColors.darkTealBg
+                  : AppColors.primaryTealLight,
+              borderColor: primary.withValues(alpha: 0.4),
+              padding: EdgeInsets.all(isWideWeb ? 28 : 20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const ShuchonaLogo(size: 64),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
+                  Row(
+                    children: [
+                      ShuchonaLogo(size: isWideWeb ? 72 : 60),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              s.tr('সূচনা (SHUCHONA)', 'SHUCHONA (সূচনা)'),
+                              style: Theme.of(context).textTheme.headlineSmall
+                                  ?.copyWith(fontWeight: FontWeight.w900),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              s.tr(
+                                'নারীর স্বাস্থ্যসচেতনতা ও মানসিক প্রশান্তির নতুন সূচনা',
+                                'A new beginning for women’s health & caring support',
+                              ),
+                              style: Theme.of(context).textTheme.bodyMedium,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (isWideWeb) ...[
+                    const SizedBox(height: 22),
+                    _FeatureBullet(
+                      icon: Icons.chat_bubble_rounded,
+                      color: primary,
+                      title: s.tr(
+                        'সূচনা আপনার পাশে আছে (AI চ্যাট)',
+                        'SHUCHONA AI Health & Mental Support',
+                      ),
+                      subtitle: s.tr(
+                        'যেকোনো স্বাস্থ্য লক্ষণ বা মানসিক চাপ নিয়ে বাংলা ও ইংরেজিতে বন্ধুর মতো কথা বলুন।',
+                        'Talk freely in Bangla or English about any symptoms or stress like a caring friend.',
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    _FeatureBullet(
+                      icon: Icons.document_scanner_rounded,
+                      color: AppColors.secondaryEmeraldDark,
+                      title: s.tr(
+                        'যেকোনো প্রেসক্রিপশন রিডার',
+                        'AI Prescription Photo Reader',
+                      ),
+                      subtitle: s.tr(
+                        'ছবি তুললেই ওষুধের পরিচিতি, কত দিন ও কীভাবে খাবেন তা সহজ ভাষায় বুঝুন।',
+                        'Upload any prescription photo to understand what each medicine is for and how many days to take it.',
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    _FeatureBullet(
+                      icon: Icons.self_improvement_rounded,
+                      color: AppColors.indigoSoft,
+                      title: s.tr(
+                        'দৈনিক অভ্যাস ও মানসিক প্রশান্তি',
+                        'Daily Habits & Mental Wellness',
+                      ),
+                      subtitle: s.tr(
+                        'নিজের সুস্থ অভ্যাস, মুড ট্র্যাকিং ও শান্ত শ্বাস-প্রশ্বাস অনুশীলন এক জায়গায়।',
+                        'Track your own healthy habits, mood trends, and guided breathing in one private place.',
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 16),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      TtsListenButton(
+                        textToSpeak: introSpeech,
+                        compact: true,
+                        tag: 'onboarding_welcome',
+                        labelOverride: s.tr('🔊 শুনুন', '🔊 Listen'),
+                      ),
+                      SeverityBadge(
+                        label: sheetsConnected
+                            ? s.tr(
+                                'Google Sheets সংযুক্ত',
+                                'Google Sheets Live',
+                              )
+                            : s.tr(
+                                'লোকাল ডাটাবেজ সক্রিয়',
+                                'Local DB Active',
+                              ),
+                        tone: sheetsConnected
+                            ? BadgeTone.emeraldSafe
+                            : BadgeTone.clinicalTeal,
+                        icon: sheetsConnected
+                            ? Icons.cloud_done_rounded
+                            : Icons.storage_rounded,
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            );
+
+            final authColumn = Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Main Login / Register Card
+                AccessibleCard(
+                  padding: EdgeInsets.all(isWideWeb ? 24 : 18),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      // Login / Register Segmented Toggle
+                      Row(
+                        children: [
+                          Expanded(
+                            child: ChoiceChip(
+                              selected: !_isRegisterMode,
+                              label: Center(
+                                child: Text(
+                                  s.tr('লগইন', 'Login'),
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ),
+                              onSelected: (_) => setState(() {
+                                _isRegisterMode = false;
+                                _errorText = null;
+                              }),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: ChoiceChip(
+                              selected: _isRegisterMode,
+                              label: Center(
+                                child: Text(
+                                  s.tr('নতুন নিবন্ধন', 'Register'),
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ),
+                              onSelected: (_) => setState(() {
+                                _isRegisterMode = true;
+                                _errorText = null;
+                              }),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+
+                      if (_errorText != null) ...[
+                        Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: isDark
+                                ? AppColors.darkAlertBg
+                                : AppColors.alertCrimsonLight,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: AppColors.alertCrimson.withValues(
+                                alpha: 0.6,
+                              ),
+                            ),
+                          ),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Icon(
+                                Icons.error_outline_rounded,
+                                color: AppColors.alertCrimson,
+                                size: 20,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  _errorText!,
+                                  style: Theme.of(context).textTheme.bodyMedium
+                                      ?.copyWith(
+                                        color: isDark
+                                            ? const Color(0xFFFECACA)
+                                            : AppColors.alertCrimsonDark,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                      ],
+
+                      if (_isRegisterMode) ...[
+                        TextField(
+                          controller: _nameController,
+                          textCapitalization: TextCapitalization.words,
+                          decoration: InputDecoration(
+                            labelText: s.tr('আপনার পূর্ণ নাম', 'Full Name'),
+                            hintText: s.tr(
+                              'যেমন: তাসমিয়া তাসনিম',
+                              'e.g. Tasmia Tasnim',
+                            ),
+                            prefixIcon: const Icon(
+                              Icons.person_outline_rounded,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                      ],
+
+                      TextField(
+                        controller: _identifierController,
+                        keyboardType: TextInputType.emailAddress,
+                        decoration: InputDecoration(
+                          labelText: s.tr(
+                            'ইমেইল অথবা মোবাইল নম্বর',
+                            'Email or Mobile Number',
+                          ),
+                          hintText: s.tr(
+                            'example@gmail.com বা 017XXXXXXXX',
+                            'example@gmail.com or 017XXXXXXXX',
+                          ),
+                          prefixIcon: const Icon(Icons.alternate_email_rounded),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+
+                      TextField(
+                        controller: _passwordController,
+                        obscureText: !_showPassword,
+                        decoration: InputDecoration(
+                          labelText: s.tr('পাসওয়ার্ড', 'Password'),
+                          prefixIcon: const Icon(Icons.lock_outline_rounded),
+                          suffixIcon: IconButton(
+                            onPressed: () =>
+                                setState(() => _showPassword = !_showPassword),
+                            icon: Icon(
+                              _showPassword
+                                  ? Icons.visibility_off_rounded
+                                  : Icons.visibility_rounded,
+                            ),
+                          ),
+                        ),
+                      ),
+
+                      if (_isRegisterMode) ...[
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: _confirmPasswordController,
+                          obscureText: !_showConfirmPassword,
+                          decoration: InputDecoration(
+                            labelText: s.tr(
+                              'পাসওয়ার্ড নিশ্চিত করুন',
+                              'Confirm Password',
+                            ),
+                            prefixIcon: const Icon(Icons.lock_reset_rounded),
+                            suffixIcon: IconButton(
+                              onPressed: () => setState(
+                                () => _showConfirmPassword =
+                                    !_showConfirmPassword,
+                              ),
+                              icon: Icon(
+                                _showConfirmPassword
+                                    ? Icons.visibility_off_rounded
+                                    : Icons.visibility_rounded,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        DropdownButtonFormField<String>(
+                          isExpanded: true,
+                          initialValue: _selectedUpazila,
+                          decoration: InputDecoration(
+                            labelText: s.tr(
+                              'আপনার এলাকা / জেলা',
+                              'Your Area / District',
+                            ),
+                            prefixIcon: const Icon(Icons.location_on_outlined),
+                          ),
+                          items: AppConstants.bangladeshUpazilas
+                              .map(
+                                (u) => DropdownMenuItem(
+                                  value: u,
+                                  child: Text(
+                                    s.isBn
+                                        ? (AppConstants.upazilaBanglaNames[u] ??
+                                              u)
+                                        : u,
+                                  ),
+                                ),
+                              )
+                              .toList(),
+                          onChanged: (val) {
+                            if (val != null) {
+                              setState(() => _selectedUpazila = val);
+                            }
+                          },
+                        ),
+                        const SizedBox(height: 12),
+                        CheckboxListTile(
+                          contentPadding: EdgeInsets.zero,
+                          controlAffinity: ListTileControlAffinity.leading,
+                          value: _consentChecked,
+                          onChanged: (v) =>
+                              setState(() => _consentChecked = v ?? false),
+                          title: Text(
+                            s.tr(
+                              'আমি বুঝেছি সূচনা একটি AI স্বাস্থ্য সহায়ক (ডাক্তারের বিকল্প নয়) এবং আমার তথ্য সুরক্ষিত থাকবে।',
+                              'I understand SHUCHONA gives AI health guidance only (not a real medical diagnosis) and agree to continue.',
+                            ),
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                      ],
+
+                      const SizedBox(height: 16),
+                      FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size.fromHeight(54),
+                        ),
+                        onPressed: _isBusy ? null : _submitAuth,
+                        icon: _isBusy
+                            ? const SizedBox(
+                                width: 20,
+                                height: 20,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2.5,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : Icon(
+                                _isRegisterMode
+                                    ? Icons.person_add_rounded
+                                    : Icons.login_rounded,
+                              ),
+                        label: Text(
+                          _isRegisterMode
+                              ? s.tr('অ্যাকাউন্ট তৈরি করুন', 'Create Account')
+                              : s.tr('লগইন করুন', 'Sign In'),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      TextButton(
+                        onPressed: () => setState(() {
+                          _isRegisterMode = !_isRegisterMode;
+                          _errorText = null;
+                        }),
+                        child: Text(
+                          _isRegisterMode
+                              ? s.tr(
+                                  'আগেই অ্যাকাউন্ট আছে? লগইন করুন',
+                                  'Already have an account? Login',
+                                )
+                              : s.tr(
+                                  'নতুন ব্যবহারকারী? অ্যাকাউন্ট তৈরি করুন',
+                                  'New to SHUCHONA? Register now',
+                                ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 14),
+
+                // Google Sheets Backend Connector (Optional live config)
+                AccessibleCard(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      InkWell(
+                        onTap: () => setState(
+                          () => _showSheetsConfig = !_showSheetsConfig,
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(Icons.table_chart_rounded, color: primary),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    s.tr(
+                                      'Google Sheets ডাটাবেজ সংযোগ',
+                                      'Google Sheets Database Connection',
+                                    ),
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleSmall
+                                        ?.copyWith(fontWeight: FontWeight.w800),
+                                  ),
+                                  Text(
+                                    sheetsConnected
+                                        ? s.tr(
+                                            'লাইভ সিঙ্ক চালু আছে',
+                                            'Live sync connected',
+                                          )
+                                        : s.tr(
+                                            'Apps Script Web App URL যুক্ত করতে ট্যাপ করুন',
+                                            'Tap to connect your Apps Script Web App URL',
+                                          ),
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodySmall,
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Icon(
+                              _showSheetsConfig
+                                  ? Icons.expand_less_rounded
+                                  : Icons.expand_more_rounded,
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (_showSheetsConfig) ...[
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: _sheetsUrlController,
+                          decoration: const InputDecoration(
+                            labelText: 'Apps Script Web App URL',
+                            hintText:
+                                'https://script.google.com/macros/s/.../exec',
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        SizedBox(
+                          width: double.infinity,
+                          child: OutlinedButton.icon(
+                            onPressed: _saveSheetsUrl,
+                            icon: const Icon(Icons.link_rounded),
+                            label: Text(
+                              s.tr('সংযোগ সংরক্ষণ করুন', 'Save Database URL'),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            );
+
+            if (isWideWeb) {
+              return Center(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 32,
+                    vertical: 28,
+                  ),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 1040),
+                    child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          s.tr('সূচনা (SHUCHONA)', 'SHUCHONA (সূচনা)'),
-                          style: Theme.of(context).textTheme.headlineSmall,
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          s.tr(
-                            'কথা বলে ও ছবি তুলে নিরাপদ স্বাস্থ্য সহায়তা',
-                            'Health information by voice and photo',
-                          ),
-                          style: Theme.of(context).textTheme.bodyMedium,
-                        ),
+                        Expanded(flex: 5, child: brandCard),
+                        const SizedBox(width: 28),
+                        Expanded(flex: 5, child: authColumn),
                       ],
                     ),
                   ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              TtsListenButton(
-                textToSpeak: introSpeech,
-                tag: 'onboarding_welcome',
-                labelOverride: s.tr(
-                  '🔊 সূচনা সম্পর্কে শুনুন',
-                  '🔊 Listen to Welcome',
                 ),
+              );
+            }
+
+            return SingleChildScrollView(
+              padding: EdgeInsets.symmetric(
+                horizontal: ((constraints.maxWidth - 540) / 2).clamp(
+                  16.0,
+                  double.infinity,
+                ),
+                vertical: 20,
               ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 18),
-
-        // Instant Offline Demo CTA (Prominent for Judges & First-Time Users)
-        FilledButton.icon(
-          style: FilledButton.styleFrom(
-            backgroundColor: AppColors.secondaryEmeraldDark,
-            foregroundColor: Colors.white,
-            minimumSize: const Size.fromHeight(62),
-          ),
-          onPressed: _isBusy ? null : _handleInstantDemoMode,
-          icon: const Icon(Icons.flash_on_rounded, size: 26),
-          label: Text(
-            s.tr(
-              'অফলাইন ডেমো মোডে সরাসরি শুরু করুন',
-              'Continue in offline demo mode',
-            ),
-            textAlign: TextAlign.center,
-          ),
-        ),
-        const SizedBox(height: 18),
-
-        // Auth Card: Phone OTP or Email
-        AccessibleCard(
-          padding: const EdgeInsets.all(18),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Expanded(
-                    child: ChoiceChip(
-                      selected: _usePhoneOtp,
-                      label: Center(
-                        child: Text(
-                          s.tr('মোবাইল', 'Phone'),
-                          style: const TextStyle(fontWeight: FontWeight.w700),
-                        ),
-                      ),
-                      onSelected: (_) => setState(() => _usePhoneOtp = true),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: ChoiceChip(
-                      selected: !_usePhoneOtp,
-                      label: Center(
-                        child: Text(
-                          s.tr('ইমেইল', 'Email'),
-                          style: const TextStyle(fontWeight: FontWeight.w700),
-                        ),
-                      ),
-                      onSelected: (_) => setState(() => _usePhoneOtp = false),
-                    ),
-                  ),
+                  brandCard,
+                  const SizedBox(height: 16),
+                  authColumn,
                 ],
               ),
-              const SizedBox(height: 16),
-              if (_usePhoneOtp) ...[
-                TextField(
-                  controller: _phoneController,
-                  keyboardType: TextInputType.phone,
-                  decoration: InputDecoration(
-                    labelText: s.tr(
-                      'মোবাইল নম্বর (বাংলাদেশ)',
-                      'Phone Number (Bangladesh)',
-                    ),
-                    hintText: s.tr('যেমন 01712345678', 'Example 01712345678'),
-                    prefixIcon: const Icon(Icons.phone_android_rounded),
-                  ),
-                ),
-                if (_otpSent) ...[
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: _otpController,
-                    keyboardType: TextInputType.number,
-                    decoration: InputDecoration(
-                      labelText: s.tr(
-                        '৬-অঙ্কের OTP কোড (ডেমো: 123456)',
-                        '6-Digit OTP Code (Demo: 123456)',
-                      ),
-                      prefixIcon: const Icon(Icons.lock_clock_rounded),
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 16),
-                ElevatedButton.icon(
-                  onPressed: _isBusy ? null : _handlePhoneSignIn,
-                  icon: Icon(
-                    _otpSent ? Icons.verified_user_rounded : Icons.sms_rounded,
-                  ),
-                  label: Text(
-                    _otpSent
-                        ? s.tr('কোড দিয়ে এগিয়ে যান', 'Verify OTP & Continue')
-                        : s.tr('ফোনে কোড পাঠান', 'Send OTP Code'),
-                  ),
-                ),
-              ] else ...[
-                TextField(
-                  controller: _emailController,
-                  keyboardType: TextInputType.emailAddress,
-                  decoration: InputDecoration(
-                    labelText: s.tr('ইমেইল ঠিকানা', 'Email Address'),
-                    prefixIcon: const Icon(Icons.email_outlined),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _passwordController,
-                  obscureText: true,
-                  decoration: InputDecoration(
-                    labelText: s.tr('পাসওয়ার্ড', 'Password'),
-                    prefixIcon: const Icon(Icons.lock_outline_rounded),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                ElevatedButton.icon(
-                  onPressed: _isBusy ? null : _handleEmailSignIn,
-                  icon: const Icon(Icons.login_rounded),
-                  label: Text(s.tr('সাইন ইন / নিবন্ধন', 'Sign In / Sign Up')),
-                ),
-              ],
-            ],
-          ),
-        ),
-        const SizedBox(height: 14),
-        // Upazila Selector
-        AccessibleCard(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                s.tr(
-                  'আপনার উপজেলা নির্বাচন করুন',
-                  'Select Your Upazila / District',
-                ),
-                style: Theme.of(context).textTheme.titleSmall,
-              ),
-              const SizedBox(height: 8),
-              DropdownButtonFormField<String>(
-                isExpanded: true,
-                initialValue: ref.watch(userSessionProvider).upazila,
-                items: AppConstants.bangladeshUpazilas
-                    .map(
-                      (u) => DropdownMenuItem(
-                        value: u,
-                        child: Text(
-                          s.isBn
-                              ? (AppConstants.upazilaBanglaNames[u] ?? u)
-                              : u,
-                        ),
-                      ),
-                    )
-                    .toList(),
-                onChanged: (val) {
-                  if (val != null) {
-                    ref.read(userSessionProvider.notifier).updateUpazila(val);
-                    ref
-                        .read(bloodNetworkProvider.notifier)
-                        .updateDonorProfile(upazila: val);
-                  }
-                },
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildConsentStep(
-    BuildContext context, {
-    required AppStrings s,
-    required Color primary,
-    required bool isDark,
-    required String consentSpeechText,
-  }) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        AccessibleCard(
-          backgroundColor: isDark
-              ? AppColors.darkEmeraldBg
-              : AppColors.secondaryEmeraldLight,
-          borderColor: AppColors.secondaryEmerald.withValues(alpha: 0.5),
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  const ShuchonaLogo(size: 46),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      s.tr(
-                        'তথ্য গোপনীয়তা ও অবহিত সম্মতি',
-                        'Informed Data Privacy Consent',
-                      ),
-                      style: Theme.of(context).textTheme.headlineSmall,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Text(
-                s.tr(
-                  'কোনো স্বাস্থ্য তথ্য সংরক্ষণের আগে অনুগ্রহ করে নিচের শর্তগুলো শুনুন বা পড়ুন:',
-                  'Before saving any profile or health data, please listen to or read how SHUCHONA protects your privacy:',
-                ),
-                style: Theme.of(context).textTheme.bodyLarge,
-              ),
-              const SizedBox(height: 14),
-              SizedBox(
-                width: double.infinity,
-                child: TtsListenButton(
-                  textToSpeak: consentSpeechText,
-                  tag: 'consent_audio',
-                  accentColor: AppColors.secondaryEmeraldDark,
-                  labelOverride: s.tr(
-                    '🔊 সম্মতিপত্র বাংলায় শুনুন',
-                    '🔊 Listen to Consent',
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 16),
-
-        // Clear Privacy Pillars
-        _ConsentBulletCard(
-          icon: Icons.lock_person_rounded,
-          title: s.tr('ব্যক্তিগত পরিচয় সম্পূর্ণ গোপন', '100% Private Identity'),
-          body: s.tr(
-            'আপনার ব্যক্তিগত স্বাস্থ্য তথ্য ও অভ্যাসগুলো শুধু আপনার ফোনেই গোপন ও সুরক্ষিত থাকে।',
-            'Your personal health logs and daily habits stay private and protected on your device.',
-          ),
-        ),
-        const SizedBox(height: 10),
-        _ConsentBulletCard(
-          icon: Icons.no_accounts_rounded,
-          title: s.tr(
-            'ডিভাইসেই ব্যক্তিগত তথ্য সুরক্ষিত (Zero PII)',
-            'On-Device Privacy Protection',
-          ),
-          body: s.tr(
-            'আপনার নাম, ফোন নম্বর বা ব্যক্তিগত পরিচয় কোনো তৃতীয় পক্ষের সাথে শেয়ার করা হয় না।',
-            'Your name, phone number, and personal identifiers are never shared with third parties.',
-          ),
-        ),
-        const SizedBox(height: 10),
-        _ConsentBulletCard(
-          icon: Icons.medical_information_rounded,
-          title: s.tr(
-            'চিকিৎসকের বিকল্প নয়',
-            'Educational Guidance — Not Diagnosis',
-          ),
-          body: s.mandatoryDisclaimer,
-        ),
-        const SizedBox(height: 16),
-
-        // Explicit Checkbox + Big CTA
-        AccessibleCard(
-          onTap: () => setState(() => _consentChecked = !_consentChecked),
-          borderColor: _consentChecked ? primary : null,
-          borderWidth: _consentChecked ? 2 : 1,
-          child: Row(
-            children: [
-              Transform.scale(
-                scale: 1.25,
-                child: Checkbox(
-                  value: _consentChecked,
-                  onChanged: (v) =>
-                      setState(() => _consentChecked = v ?? false),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  s.tr(
-                    'আমি সূচনার গোপনীয়তা নীতি ও স্বাস্থ্য সতর্কতা বুঝেছি এবং সম্মতি দিচ্ছি।',
-                    'I understand how SHUCHONA protects my anonymized health data and I agree to continue.',
-                  ),
-                  style: Theme.of(
-                    context,
-                  ).textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w700),
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 18),
-        ElevatedButton.icon(
-          style: ElevatedButton.styleFrom(
-            minimumSize: const Size.fromHeight(62),
-          ),
-          onPressed: _consentChecked ? _acceptConsentAndEnter : null,
-          icon: const Icon(Icons.check_circle_rounded, size: 26),
-          label: Text(s.tr('আমি সম্মত ও এগিয়ে যান', 'I Agree & Continue')),
-        ),
-        const SizedBox(height: 10),
-        TextButton(
-          onPressed: () {
-            ref.read(voiceControllerProvider.notifier).stopSpeaking();
-            setState(() {
-              _autoPlayedConsent = false;
-              _consentChecked = false;
-              _otpSent = false;
-            });
-            ref.read(userSessionProvider.notifier).signOutToOnboarding();
+            );
           },
-          child: Text(s.tr('পিছনে ফিরে যান', 'Go Back')),
         ),
-      ],
+      ),
     );
   }
 }
 
-class _ConsentBulletCard extends StatelessWidget {
-  const _ConsentBulletCard({
+class _FeatureBullet extends StatelessWidget {
+  const _FeatureBullet({
     required this.icon,
+    required this.color,
     required this.title,
-    required this.body,
+    required this.subtitle,
   });
 
   final IconData icon;
+  final Color color;
   final String title;
-  final String body;
+  final String subtitle;
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final color = isDark ? AppColors.darkAccentBlue : AppColors.primaryTeal;
-
-    return AccessibleCard(
-      padding: const EdgeInsets.all(14),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            width: 44,
-            height: 44,
-            decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.14),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Icon(icon, color: color, size: 24),
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          width: 40,
+          height: 40,
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: 0.14),
+            borderRadius: BorderRadius.circular(12),
           ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title, style: Theme.of(context).textTheme.titleMedium),
-                const SizedBox(height: 4),
-                Text(body, style: Theme.of(context).textTheme.bodyMedium),
-              ],
-            ),
+          child: Icon(icon, color: color, size: 22),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(subtitle, style: Theme.of(context).textTheme.bodySmall),
+            ],
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }

@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shuchona/core/constants/app_constants.dart';
 import 'package:shuchona/core/offline_sync/app_state_providers.dart';
+import 'package:shuchona/core/offline_sync/google_sheets_db_service.dart';
 import 'package:shuchona/core/offline_sync/hive_storage_service.dart';
 import 'package:shuchona/core/seed_data/habits_seed.dart';
 import 'package:shuchona/features/habit_tracker/habit_tracker_provider.dart';
@@ -14,7 +15,7 @@ class MentalWellnessState {
   });
 
   final List<MoodLogEntry> sevenDayMoods;
-  final int todayMoodScore; // 1..5
+  final int todayMoodScore; // 0 = not logged yet today, 1..5 = logged
   final int dailyTipIndex;
 
   MentalWellnessState copyWith({
@@ -30,27 +31,55 @@ class MentalWellnessState {
   }
 }
 
+/// Dynamic per-user Mood & Wellness tracker (starts empty — zero dummy 7-day data!).
 class MentalWellnessNotifier extends StateNotifier<MentalWellnessState> {
-  MentalWellnessNotifier(this._ref) : super(_loadInitial());
+  MentalWellnessNotifier(this._ref, this._userId)
+      : super(_loadInitial(_userId));
 
   final Ref _ref;
+  final String _userId;
 
-  static MentalWellnessState _loadInitial() {
-    final saved = HiveStorageService.instance
-        .read<List<dynamic>>(AppConstants.boxMoods, 'seven_day_moods');
-    List<MoodLogEntry> moods;
-    if (saved != null && saved.length == 7) {
-      moods = saved
-          .whereType<Map<dynamic, dynamic>>()
-          .map(MoodLogEntry.fromMap)
-          .toList();
-    } else {
-      moods = HabitsSeed.defaultSevenDayMoods();
+  static String _todayIso() {
+    final now = DateTime.now();
+    return '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+  }
+
+  static (String bn, String en) _weekdayLabels(DateTime date) {
+    return switch (date.weekday) {
+      DateTime.monday => ('সোম', 'Mon'),
+      DateTime.tuesday => ('মঙ্গল', 'Tue'),
+      DateTime.wednesday => ('বুধ', 'Wed'),
+      DateTime.thursday => ('বৃহ', 'Thu'),
+      DateTime.friday => ('শুক্র', 'Fri'),
+      DateTime.saturday => ('শনি', 'Sat'),
+      _ => ('রবি', 'Sun'),
+    };
+  }
+
+  static MentalWellnessState _loadInitial(String userId) {
+    if (userId.isEmpty) {
+      return MentalWellnessState(
+        sevenDayMoods: const [],
+        todayMoodScore: 0,
+        dailyTipIndex: DateTime.now().day % 4,
+      );
     }
+
+    final saved = HiveStorageService.instance
+        .read<List<dynamic>>(AppConstants.boxMoods, 'mood_logs_$userId');
+    final moods = saved != null
+        ? saved
+            .whereType<Map<dynamic, dynamic>>()
+            .map(MoodLogEntry.fromMap)
+            .toList()
+        : <MoodLogEntry>[];
+
+    final today = _todayIso();
+    final todayEntry = moods.where((m) => m.note == today).toList();
 
     return MentalWellnessState(
       sevenDayMoods: moods,
-      todayMoodScore: moods.last.score,
+      todayMoodScore: todayEntry.isNotEmpty ? todayEntry.last.score : 0,
       dailyTipIndex: DateTime.now().day % 4,
     );
   }
@@ -58,33 +87,45 @@ class MentalWellnessNotifier extends StateNotifier<MentalWellnessState> {
   Future<void> setTodayMood(int score) async {
     final habits = _ref.read(habitTrackerProvider);
     final ratio = habits.isEmpty
-        ? 0.5
+        ? 0.0
         : habits.where((h) => h.completedToday).length / habits.length;
 
+    final today = _todayIso();
+    final (dayBn, dayEn) = _weekdayLabels(DateTime.now());
     final updatedList = [...state.sevenDayMoods];
-    updatedList[updatedList.length - 1] = updatedList.last.copyWith(
+
+    final existingIdx = updatedList.indexWhere((m) => m.note == today);
+    final entry = MoodLogEntry(
+      dayLabelBn: dayBn,
+      dayLabelEn: dayEn,
       score: score,
       habitCompletionRate: ratio,
+      note: today,
     );
 
+    if (existingIdx >= 0) {
+      updatedList[existingIdx] = entry;
+    } else {
+      updatedList.add(entry);
+    }
+
+    final trimmed = updatedList.length > 7
+        ? updatedList.sublist(updatedList.length - 7)
+        : updatedList;
+
     state = state.copyWith(
-      sevenDayMoods: updatedList,
+      sevenDayMoods: trimmed,
       todayMoodScore: score,
     );
 
-    if (!_ref.read(shgGuestModeProvider)) {
+    if (!_ref.read(shgGuestModeProvider) && _userId.isNotEmpty) {
+      final serialized = trimmed.map((m) => m.toMap()).toList();
       await HiveStorageService.instance.write(
         AppConstants.boxMoods,
-        'seven_day_moods',
-        updatedList.map((m) => m.toMap()).toList(),
+        'mood_logs_$_userId',
+        serialized,
       );
-      _ref.read(offlineSyncProvider.notifier).recordSyncableAction(
-        actionType: 'mood_checkin_anonymized',
-        anonymizedPayload: {
-          'moodBand': score <= 2 ? 'low' : (score == 3 ? 'neutral' : 'positive'),
-          'upazila': _ref.read(userSessionProvider).upazila,
-        },
-      );
+      await GoogleSheetsDbService.instance.syncMoods(_userId, serialized);
     }
   }
 
@@ -95,18 +136,18 @@ class MentalWellnessNotifier extends StateNotifier<MentalWellnessState> {
 
 final mentalWellnessProvider =
     StateNotifierProvider<MentalWellnessNotifier, MentalWellnessState>((ref) {
-  return MentalWellnessNotifier(ref);
+  final userId = ref.watch(userSessionProvider.select((s) => s.userId));
+  return MentalWellnessNotifier(ref, userId);
 });
 
-/// Combines saved 7-day moods with today's live habit completion ratio so the
-/// 7-day chart updates immediately whenever the user checks off a habit.
+/// Combines logged moods with today's live habit completion ratio.
 final liveSevenDayMoodsProvider = Provider<List<MoodLogEntry>>((ref) {
   final wellness = ref.watch(mentalWellnessProvider);
   final habits = ref.watch(habitTrackerProvider);
   if (wellness.sevenDayMoods.isEmpty) return const [];
 
   final liveRatio = habits.isEmpty
-      ? 0.5
+      ? 0.0
       : habits.where((h) => h.completedToday).length / habits.length;
 
   final list = [...wellness.sevenDayMoods];
@@ -114,9 +155,7 @@ final liveSevenDayMoodsProvider = Provider<List<MoodLogEntry>>((ref) {
   return list;
 });
 
-/// Context-Aware Personalized Guidance Engine (Module 13).
-/// Dynamically combines recent mood dips, missed habit streaks, and active
-/// PrescribeSafe BD medication schedules into tailored daily Bangla & English nudges.
+/// Context-Aware Personalized Guidance Engine.
 class PersonalizedNudge {
   const PersonalizedNudge({
     required this.titleBn,
@@ -154,15 +193,15 @@ final personalizedGuidanceProvider = Provider<PersonalizedNudge>((ref) {
   final habits = ref.watch(habitTrackerProvider);
   final rx = ref.watch(prescribeSafeProvider);
 
-  // Priority 1: Recent low mood dip (score 1 or 2)
-  if (mood.todayMoodScore <= 2) {
+  // Priority 1: Recent low mood dip (logged as 1 or 2)
+  if (mood.todayMoodScore > 0 && mood.todayMoodScore <= 2) {
     return const PersonalizedNudge(
       titleBn: 'আজ মন কিছুটা ভারী — সূচনা আপনার পাশে আছে',
       titleEn: 'Noticed a Dip in Mood Today — Take a Gentle Pause',
       bodyBn:
-          'আপনার আজকের মুড চেক-ইন অনুযায়ী মন কিছুটা খারাপ। ২ মিনিটের ৪-৪-৬ বাংলা শ্বাস-প্রশ্বাস অনুশীলন করলে মানসিক চাপ অনেকটা হালকা হবে।',
+          'আপনার আজকের মুড চেক-ইন অনুযায়ী মন কিছুটা খারাপ। ২ মিনিটের ৪-৪-৬ শ্বাস-প্রশ্বাস অনুশীলন করুন বা বন্ধুর মতো সূচনার সাথে কথা বলুন।',
       bodyEn:
-          'Your mood check-in shows today feels heavy. A 2-minute guided 4-4-6 breathing session can calm your nervous system right now.',
+          'Your mood check-in shows today feels heavy. Try a 2-minute guided 4-4-6 breathing session or chat freely with SHUCHONA.',
       actionRoute: '/craving-sos',
       actionLabelBn: 'শ্বাস-প্রশ্বাস শুরু করুন',
       actionLabelEn: 'Start Guided Breathing',
@@ -170,18 +209,18 @@ final personalizedGuidanceProvider = Provider<PersonalizedNudge>((ref) {
     );
   }
 
-  // Priority 2: Active PrescribeSafe BD prescription has unscheduled alarms or DDI alert
+  // Priority 2: Active prescription has DDI alerts
   final activeRx = rx.currentResult;
   if (activeRx != null && activeRx.ddiAlerts.isNotEmpty) {
     return PersonalizedNudge(
       titleBn:
           'প্রেসক্রিপশন সতর্কতা: ${_toBnDigits(activeRx.ddiAlerts.length)}টি ওষুধ বিক্রিয়া যাচাই করুন',
       titleEn:
-          'PrescribeSafe Notice: Review ${activeRx.ddiAlerts.length} Medication Safety Alert(s)',
+          'Prescription Notice: Review ${activeRx.ddiAlerts.length} Medication Safety Alert(s)',
       bodyBn:
-          'আপনার সাম্প্রতিক স্ক্যান করা প্রেসক্রিপশনে গুরুত্বপূর্ণ ওষুধ সতর্কতা ও ৳${_toBnDigits(activeRx.totalSavingsBdt.round())} সাশ্রয়ের সুযোগ পাওয়া গেছে।',
+          'আপনার সাম্প্রতিক স্ক্যান করা প্রেসক্রিপশনে গুরুত্বপূর্ণ ওষুধ সতর্কতা পাওয়া গেছে।',
       bodyEn:
-          'Your recent prescription scan flagged critical safety warnings and ৳${activeRx.totalSavingsBdt.round()} in DGDA generic savings.',
+          'Your recent prescription scan flagged important medication safety alerts.',
       actionRoute: '/prescribe-safe',
       actionLabelBn: 'প্রেসক্রিপশন দেখুন',
       actionLabelEn: 'Review Prescription',
@@ -189,7 +228,7 @@ final personalizedGuidanceProvider = Provider<PersonalizedNudge>((ref) {
     );
   }
 
-  // Priority 3: Missed critical habit today (e.g. Iron/Folic Acid or Sleep)
+  // Priority 3: Missed habit today
   final missedHabits = habits.where((h) => !h.completedToday).toList();
   if (missedHabits.isNotEmpty) {
     final firstMissed = missedHabits.first;
@@ -197,9 +236,9 @@ final personalizedGuidanceProvider = Provider<PersonalizedNudge>((ref) {
       titleBn: 'আজকের বাকি অভ্যাস: ${firstMissed.titleBn}',
       titleEn: 'Keep Your Streak Alive: ${firstMissed.titleEn}',
       bodyBn:
-          'আপনার ${_toBnDigits(firstMissed.streakDays)} দিনের ধারাবাহিকতা বজায় রাখতে এখনই "${firstMissed.titleBn}" সম্পন্ন করুন!',
+          'আজকের "${firstMissed.titleBn}" অভ্যাসটি সম্পন্ন করে নিজের যত্ন নিন।',
       bodyEn:
-          'Protect your ${firstMissed.streakDays}-day streak by checking in "${firstMissed.titleEn}" now!',
+          'Check in "${firstMissed.titleEn}" today to stay on track with your routine.',
       actionRoute: '/habits',
       actionLabelBn: 'অভ্যাস চেক-ইন করুন',
       actionLabelEn: 'Check In Habit',
@@ -207,18 +246,32 @@ final personalizedGuidanceProvider = Provider<PersonalizedNudge>((ref) {
     );
   }
 
-  // Priority 4: Great momentum celebration
+  // Priority 4: Fresh user or all habits completed -> invite to chat with SHUCHONA
+  if (habits.isEmpty) {
+    return const PersonalizedNudge(
+      titleBn: 'সূচনা আপনার পাশে আছে',
+      titleEn: 'SHUCHONA is here to help',
+      bodyBn:
+          'যেকোনো স্বাস্থ্য লক্ষণ, মানসিক চাপ বা দৈনিক সুস্থ অভ্যাস শুরু করতে সূচনার সাথে কথা বলুন।',
+      bodyEn:
+          'Share any health symptoms, talk through stress like a friend, or start tracking your own daily habits.',
+      actionRoute: '/chatbot',
+      actionLabelBn: 'সূচনার সাথে চ্যাট করুন',
+      actionLabelEn: 'Chat with SHUCHONA',
+      emoji: '🪷',
+    );
+  }
+
   return const PersonalizedNudge(
     titleBn: 'দারুণ ধারাবাহিকতা! আজ সব অভ্যাস সম্পন্ন',
     titleEn: 'Amazing Consistency! All Habits Completed Today',
     bodyBn:
-        'আপনার মুড ও অভ্যাস দুটিই চমৎকার অবস্থায় আছে। এভাবেই প্রতিদিন নিজের যত্ন নিন।',
+        'আপনি আজকের সবগুলো অভ্যাস সম্পন্ন করেছেন। এভাবেই প্রতিদিন নিজের যত্ন নিন।',
     bodyEn:
-        'Your mood and daily streaks are both thriving today. Keep taking great care of yourself!',
+        'You completed all of your habits today. Keep taking great care of yourself!',
     actionRoute: '/habits',
     actionLabelBn: 'অভ্যাসগুলো দেখুন',
     actionLabelEn: 'View Habits',
     emoji: '🌿',
   );
 });
-

@@ -16,7 +16,9 @@ import 'package:shuchona/features/habit_tracker/habit_tracker_provider.dart';
 /// Module 8: Visual Icon-Driven Habit Tracker & Animated Streak Engine.
 /// Supports building healthy habits & quitting harmful habits (Betel Nut/Jarda, Smoking, Excess Sugar).
 class HabitTrackerScreen extends ConsumerWidget {
-  const HabitTrackerScreen({super.key});
+  const HabitTrackerScreen({super.key, this.showBackButton = true});
+
+  final bool showBackButton;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -48,7 +50,7 @@ class HabitTrackerScreen extends ConsumerWidget {
     return Scaffold(
       appBar: ShuchonaAppBar(
         title: s.tr('অভ্যাস ও স্ট্রিক ট্র্যাকার', 'Habit & Streak Tracker'),
-        showBackButton: true,
+        showBackButton: showBackButton,
       ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _showAddHabitDialog(context, ref, s),
@@ -58,7 +60,12 @@ class HabitTrackerScreen extends ConsumerWidget {
         label: Text(s.tr('নতুন অভ্যাস', 'Add Habit')),
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 14, 16, 100),
+        padding: EdgeInsets.fromLTRB(
+          ((MediaQuery.sizeOf(context).width - 880) / 2).clamp(16.0, double.infinity),
+          14,
+          ((MediaQuery.sizeOf(context).width - 880) / 2).clamp(16.0, double.infinity),
+          100,
+        ),
         children: [
           // Progress Summary Header
           AccessibleCard(
@@ -127,58 +134,105 @@ class HabitTrackerScreen extends ConsumerWidget {
           ),
           const SizedBox(height: 20),
 
-          // Section 1: Build Healthy Habits
-          Text(
-            s.tr('🌱 সুস্থ অভ্যাস গড়ে তুলুন', '🌱 Build Healthy Habits'),
-            style: Theme.of(context).textTheme.titleLarge,
-          ),
-          const SizedBox(height: 10),
-          _HabitGrid(
-            items: healthy,
-            s: s,
-            accent: AppColors.secondaryEmerald,
-            onToggle: (id) =>
-                ref.read(habitTrackerProvider.notifier).toggleHabitToday(id),
-          ),
-          const SizedBox(height: 20),
-
-          // Section 2: Quit Harmful Habits (Jarda/Betel Nut, Smoking, Sugar)
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  s.tr(
-                    '🛡️ ক্ষতিকর অভ্যাস ত্যাগ করুন',
-                    '🛡️ Quit Harmful Habits',
+          // Section 1: Empty State or Dynamic User Habits
+          if (habits.isEmpty) ...[
+            AccessibleCard(
+              padding: const EdgeInsets.all(22),
+              child: Column(
+                children: [
+                  Icon(
+                    Icons.eco_rounded,
+                    size: 48,
+                    color: AppColors.secondaryEmerald,
                   ),
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
+                  const SizedBox(height: 12),
+                  Text(
+                    s.tr(
+                      'এখনো কোনো অভ্যাস যোগ করা হয়নি',
+                      'No habits added yet',
+                    ),
+                    style: Theme.of(context).textTheme.titleLarge,
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    s.tr(
+                      'আপনার নিজের দৈনিক সুস্থ অভ্যাস বা ক্ষতিকর অভ্যাস ত্যাগের লক্ষ্য যোগ করুন।',
+                      'Add your own healthy daily routine or a harmful habit you want to quit.',
+                    ),
+                    style: Theme.of(context).textTheme.bodyMedium,
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 16),
+                  FilledButton.icon(
+                    onPressed: () => _showAddHabitDialog(context, ref, s),
+                    icon: const Icon(Icons.add_rounded),
+                    label: Text(
+                      s.tr('প্রথম অভ্যাস যোগ করুন', 'Add Your First Habit'),
+                    ),
+                  ),
+                ],
               ),
-              TextButton.icon(
-                onPressed: () => context.push('/craving-sos'),
-                icon: const Icon(
-                  Icons.spa_rounded,
-                  color: AppColors.alertCrimson,
-                  size: 18,
-                ),
-                label: Text(
-                  s.tr('তাড়না SOS', 'Craving SOS'),
-                  style: const TextStyle(
-                    color: AppColors.alertCrimson,
-                    fontWeight: FontWeight.w800,
+            ),
+          ] else ...[
+            if (healthy.isNotEmpty) ...[
+              Text(
+                s.tr('🌱 সুস্থ অভ্যাস গড়ে তুলুন', '🌱 Build Healthy Habits'),
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+              const SizedBox(height: 10),
+              _HabitGrid(
+                items: healthy,
+                s: s,
+                accent: AppColors.secondaryEmerald,
+                onToggle: (id) =>
+                    ref.read(habitTrackerProvider.notifier).toggleHabitToday(id),
+                onDelete: (id) =>
+                    ref.read(habitTrackerProvider.notifier).removeHabit(id),
+              ),
+              const SizedBox(height: 20),
+            ],
+            if (quitHabits.isNotEmpty) ...[
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      s.tr(
+                        '🛡️ ক্ষতিকর অভ্যাস ত্যাগ করুন',
+                        '🛡️ Quit Harmful Habits',
+                      ),
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
                   ),
-                ),
+                  TextButton.icon(
+                    onPressed: () => context.push('/craving-sos'),
+                    icon: const Icon(
+                      Icons.spa_rounded,
+                      color: AppColors.alertCrimson,
+                      size: 18,
+                    ),
+                    label: Text(
+                      s.tr('তাড়না SOS', 'Craving SOS'),
+                      style: const TextStyle(
+                        color: AppColors.alertCrimson,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              _HabitGrid(
+                items: quitHabits,
+                s: s,
+                accent: primary,
+                onToggle: (id) =>
+                    ref.read(habitTrackerProvider.notifier).toggleHabitToday(id),
+                onDelete: (id) =>
+                    ref.read(habitTrackerProvider.notifier).removeHabit(id),
               ),
             ],
-          ),
-          const SizedBox(height: 10),
-          _HabitGrid(
-            items: quitHabits,
-            s: s,
-            accent: primary,
-            onToggle: (id) =>
-                ref.read(habitTrackerProvider.notifier).toggleHabitToday(id),
-          ),
+          ],
         ],
       ),
     );
@@ -299,12 +353,14 @@ class _HabitGrid extends StatelessWidget {
     required this.s,
     required this.accent,
     required this.onToggle,
+    required this.onDelete,
   });
 
   final List<HabitItem> items;
   final AppStrings s;
   final Color accent;
   final void Function(String id) onToggle;
+  final void Function(String id) onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -409,6 +465,11 @@ class _HabitGrid extends StatelessWidget {
                         '$title। $sub। ${s.tr("বর্তমান স্ট্রিক ${s.formatDigits(item.streakDays.toString())} দিন।", "Current streak: ${item.streakDays} days.")}',
                     compact: true,
                     tag: 'habit_${item.id}',
+                  ),
+                  IconButton(
+                    tooltip: s.tr('মুছুন', 'Delete'),
+                    onPressed: () => onDelete(item.id),
+                    icon: const Icon(Icons.delete_outline_rounded, size: 20),
                   ),
                 ],
               ),

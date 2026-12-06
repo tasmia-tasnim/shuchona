@@ -15,7 +15,9 @@ import 'package:shuchona/features/mental_wellness/mental_wellness_provider.dart'
 /// Modules 12 & 13: Daily Mental Wellness Voice Tips, 5-Emoji Daily Mood Check-in,
 /// `fl_chart` 7-Day Mood & Habit Consistency Analytics, and Context-Aware Guidance.
 class MentalWellnessScreen extends ConsumerWidget {
-  const MentalWellnessScreen({super.key});
+  const MentalWellnessScreen({super.key, this.showBackButton = true});
+
+  final bool showBackButton;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -42,10 +44,15 @@ class MentalWellnessScreen extends ConsumerWidget {
     return Scaffold(
       appBar: ShuchonaAppBar(
         title: s.tr('মানসিক স্বাস্থ্য', 'Mental Wellness'),
-        showBackButton: true,
+        showBackButton: showBackButton,
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 14, 16, 100),
+        padding: EdgeInsets.fromLTRB(
+          ((MediaQuery.sizeOf(context).width - 880) / 2).clamp(16.0, double.infinity),
+          14,
+          ((MediaQuery.sizeOf(context).width - 880) / 2).clamp(16.0, double.infinity),
+          100,
+        ),
         children: [
           // 1. Daily Voice-Enabled Mental Wellness Micro-Tip Card
           AccessibleCard(
@@ -191,14 +198,16 @@ class MentalWellnessScreen extends ConsumerWidget {
 
           // 3. Context-Aware Personalized Guidance Card
           AccessibleCard(
-            backgroundColor: wellness.todayMoodScore <= 2
+            backgroundColor: (wellness.todayMoodScore > 0 &&
+                    wellness.todayMoodScore <= 2)
                 ? (isDark
                     ? AppColors.darkAlertBg
                     : AppColors.alertCrimsonLight)
                 : (isDark
                     ? AppColors.darkEmeraldBg
                     : AppColors.secondaryEmeraldLight),
-            borderColor: wellness.todayMoodScore <= 2
+            borderColor: (wellness.todayMoodScore > 0 &&
+                    wellness.todayMoodScore <= 2)
                 ? AppColors.alertCrimson.withValues(alpha: 0.6)
                 : AppColors.secondaryEmerald.withValues(alpha: 0.5),
             padding: const EdgeInsets.all(16),
@@ -228,8 +237,10 @@ class MentalWellnessScreen extends ConsumerWidget {
                     Expanded(
                       child: FilledButton(
                         onPressed: () {
-                          if (nudge.actionRoute == '/prescribe-safe') {
-                            context.go('/prescribe-safe');
+                          if (nudge.actionRoute == '/prescribe-safe' ||
+                              nudge.actionRoute == '/habits' ||
+                              nudge.actionRoute == '/wellness') {
+                            context.go(nudge.actionRoute);
                           } else {
                             context.push(nudge.actionRoute);
                           }
@@ -281,12 +292,31 @@ class MentalWellnessScreen extends ConsumerWidget {
                   ],
                 ),
                 const SizedBox(height: 20),
-                SizedBox(
-                  height: 220,
-                  child: LineChart(
-                    LineChartData(
-                      minY: 1,
-                      maxY: 5,
+                if (liveMoods.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 28),
+                    child: Center(
+                      child: Text(
+                        s.tr(
+                          'আপনার আসল মুড চার্ট দেখতে উপরে আজকের মুড ইমোজি নির্বাচন করুন।',
+                          'Tap a mood emoji above to log today and start your real mood trend chart.',
+                        ),
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.bodyMedium,
+                      ),
+                    ),
+                  )
+                else
+                  SizedBox(
+                    height: 220,
+                    child: LineChart(
+                      LineChartData(
+                        minX: 0,
+                        maxX: liveMoods.length <= 1
+                            ? 1
+                            : (liveMoods.length - 1).toDouble(),
+                        minY: 1,
+                        maxY: 5,
                       gridData: FlGridData(
                         show: true,
                         horizontalInterval: 1,

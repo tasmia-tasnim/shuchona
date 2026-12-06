@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shuchona/core/constants/app_constants.dart';
 import 'package:shuchona/core/localization/app_locale.dart';
 import 'package:shuchona/core/offline_sync/firebase_bootstrap_service.dart';
+import 'package:shuchona/core/offline_sync/google_sheets_db_service.dart';
 import 'package:shuchona/core/offline_sync/hive_storage_service.dart';
 import 'package:shuchona/core/offline_sync/notification_service.dart';
 
@@ -61,8 +62,8 @@ final highContrastDarkProvider =
   return HighContrastNotifier();
 });
 
-/// SHG Facilitator Guest Mode — Zero-Trace session so an SHG leader can assist
-/// community members on a shared phone without polluting her personal health logs.
+/// Zero-Trace Guest Mode — lets someone assist another person on a shared phone
+/// without saving chat/prescription logs to the signed-in account.
 final shgGuestModeProvider = StateProvider<bool>((ref) => false);
 
 /// Offline-First Connectivity & Sync Queue State.
@@ -120,18 +121,18 @@ class OfflineSyncNotifier extends StateNotifier<OfflineSyncState> {
   void _listenConnectivity() {
     try {
       _sub = Connectivity().onConnectivityChanged.listen((results) {
-        final connected =
-            results.any((r) => r != ConnectivityResult.none);
+        final connected = results.any((r) => r != ConnectivityResult.none);
         if (!mounted) return;
         state = state.copyWith(isOnline: connected);
-        if (connected && !state.simulatedOffline && state.pendingQueueCount > 0) {
+        if (connected &&
+            !state.simulatedOffline &&
+            state.pendingQueueCount > 0) {
           syncNow();
         }
       });
     } catch (_) {}
   }
 
-  /// Lets users/judges toggle Offline Mode to test real Hive offline queueing & auto-sync.
   void toggleSimulatedOffline() {
     final nextOffline = !state.simulatedOffline;
     state = state.copyWith(simulatedOffline: nextOffline);
@@ -140,7 +141,6 @@ class OfflineSyncNotifier extends StateNotifier<OfflineSyncState> {
     }
   }
 
-  /// Enqueues an anonymized offline action; immediately syncs if online.
   Future<void> recordSyncableAction({
     required String actionType,
     required Map<String, dynamic> anonymizedPayload,
@@ -159,7 +159,7 @@ class OfflineSyncNotifier extends StateNotifier<OfflineSyncState> {
   Future<void> syncNow() async {
     if (!state.effectivelyOnline || state.isSyncing) return;
     state = state.copyWith(isSyncing: true);
-    await Future<void>.delayed(const Duration(milliseconds: 550));
+    await Future<void>.delayed(const Duration(milliseconds: 350));
     await DemoFallbackService.instance.pushAnonymizedTelemetry(
       'shuchona_anonymized_events',
       {
@@ -190,165 +190,234 @@ final offlineSyncProvider =
   return OfflineSyncNotifier();
 });
 
-/// Authenticated & Consented User Profile State (persisted locally via Hive).
+/// Real Authenticated User Session State (zero dummy data; persisted per user).
 class UserSessionState {
   const UserSessionState({
     required this.isAuthenticated,
     required this.hasGivenInformedConsent,
-    required this.isDemoMode,
+    required this.userId,
+    required this.fullName,
     required this.displayIdentifier,
-    required this.pseudonymBn,
-    required this.pseudonymEn,
-    required this.avatarEmoji,
     required this.upazila,
     required this.cumulativeBdtSaved,
     required this.prescriptionsScannedCount,
+    this.syncedWithSheets = false,
   });
 
   final bool isAuthenticated;
   final bool hasGivenInformedConsent;
-  final bool isDemoMode;
+  final String userId;
+  final String fullName;
   final String displayIdentifier;
-  final String pseudonymBn;
-  final String pseudonymEn;
-  final String avatarEmoji;
   final String upazila;
   final double cumulativeBdtSaved;
   final int prescriptionsScannedCount;
+  final bool syncedWithSheets;
 
   bool get isOnboardingComplete => isAuthenticated && hasGivenInformedConsent;
 
   UserSessionState copyWith({
     bool? isAuthenticated,
     bool? hasGivenInformedConsent,
-    bool? isDemoMode,
+    String? userId,
+    String? fullName,
     String? displayIdentifier,
-    String? pseudonymBn,
-    String? pseudonymEn,
-    String? avatarEmoji,
     String? upazila,
     double? cumulativeBdtSaved,
     int? prescriptionsScannedCount,
+    bool? syncedWithSheets,
   }) {
     return UserSessionState(
       isAuthenticated: isAuthenticated ?? this.isAuthenticated,
       hasGivenInformedConsent:
           hasGivenInformedConsent ?? this.hasGivenInformedConsent,
-      isDemoMode: isDemoMode ?? this.isDemoMode,
+      userId: userId ?? this.userId,
+      fullName: fullName ?? this.fullName,
       displayIdentifier: displayIdentifier ?? this.displayIdentifier,
-      pseudonymBn: pseudonymBn ?? this.pseudonymBn,
-      pseudonymEn: pseudonymEn ?? this.pseudonymEn,
-      avatarEmoji: avatarEmoji ?? this.avatarEmoji,
       upazila: upazila ?? this.upazila,
       cumulativeBdtSaved: cumulativeBdtSaved ?? this.cumulativeBdtSaved,
       prescriptionsScannedCount:
           prescriptionsScannedCount ?? this.prescriptionsScannedCount,
+      syncedWithSheets: syncedWithSheets ?? this.syncedWithSheets,
     );
   }
 }
 
 class UserSessionNotifier extends StateNotifier<UserSessionState> {
-  UserSessionNotifier() : super(_load()) {
-    // Persist the initial auto-demo session on first launch after installation
-    // so testers stay signed in seamlessly across app restarts.
-    final s = HiveStorageService.instance;
-    if (state.isOnboardingComplete &&
-        s.read<bool>(AppConstants.boxProfile, 'is_auth') == null &&
-        (s.read<bool>(AppConstants.boxProfile, 'explicitly_signed_out') ??
-                false) ==
-            false) {
-      s.write(AppConstants.boxProfile, 'is_auth', true);
-      s.write(AppConstants.boxProfile, 'has_consent', true);
-      s.write(AppConstants.boxProfile, 'is_demo', true);
-      s.write(
-        AppConstants.boxProfile,
-        'identifier',
-        state.displayIdentifier,
-      );
-    }
-  }
+  UserSessionNotifier() : super(_load());
 
   static UserSessionState _load() {
     final s = HiveStorageService.instance;
-    final explicitlySignedOut =
-        s.read<bool>(AppConstants.boxProfile, 'explicitly_signed_out') ?? false;
-    final savedAuth = s.read<bool>(AppConstants.boxProfile, 'is_auth');
-    final savedConsent = s.read<bool>(AppConstants.boxProfile, 'has_consent');
+    final savedAuth = s.read<bool>(AppConstants.boxProfile, 'is_auth') ?? false;
+    final savedConsent =
+        s.read<bool>(AppConstants.boxProfile, 'has_consent') ?? false;
+    final userId = s.read<String>(AppConstants.boxProfile, 'user_id') ?? '';
 
-    // Auto-login as a Demo Tester immediately after fresh installation so users
-    // and testers can experience every SHUCHONA feature without credentials.
-    final autoDemoOnInstall =
-        !explicitlySignedOut && savedAuth == null && savedConsent == null;
+    if (!savedAuth || userId.isEmpty) {
+      return const UserSessionState(
+        isAuthenticated: false,
+        hasGivenInformedConsent: false,
+        userId: '',
+        fullName: '',
+        displayIdentifier: '',
+        upazila: 'Savar, Dhaka',
+        cumulativeBdtSaved: 0,
+        prescriptionsScannedCount: 0,
+      );
+    }
 
     return UserSessionState(
-      isAuthenticated: autoDemoOnInstall ? true : (savedAuth ?? false),
-      hasGivenInformedConsent:
-          autoDemoOnInstall ? true : (savedConsent ?? false),
-      isDemoMode: s.read<bool>(AppConstants.boxProfile, 'is_demo') ?? true,
-      displayIdentifier:
-          s.read<String>(AppConstants.boxProfile, 'identifier') ??
-              'SHG Demo Tester (Savar)',
-      pseudonymBn:
-          s.read<String>(AppConstants.boxProfile, 'pseudonym_bn') ?? 'শাপলা কলি',
-      pseudonymEn: s.read<String>(AppConstants.boxProfile, 'pseudonym_en') ??
-          'Water Lily Bud',
-      avatarEmoji: s.read<String>(AppConstants.boxProfile, 'avatar') ?? '🪷',
-      upazila: s.read<String>(AppConstants.boxProfile, 'upazila') ??
-          'Savar, Dhaka',
-      cumulativeBdtSaved:
-          (s.read<num>(AppConstants.boxProfile, 'bdt_saved') ?? 640).toDouble(),
-      prescriptionsScannedCount:
-          (s.read<num>(AppConstants.boxProfile, 'rx_count') ?? 2).toInt(),
-    );
-  }
-
-  Future<void> authenticate({
-    required String identifier,
-    required bool isDemoMode,
-  }) async {
-    state = state.copyWith(
       isAuthenticated: true,
-      isDemoMode: isDemoMode,
-      displayIdentifier: identifier,
+      hasGivenInformedConsent: savedConsent,
+      userId: userId,
+      fullName: s.read<String>(AppConstants.boxProfile, 'full_name') ?? '',
+      displayIdentifier:
+          s.read<String>(AppConstants.boxProfile, 'identifier') ?? '',
+      upazila:
+          s.read<String>(AppConstants.boxProfile, 'upazila') ?? 'Savar, Dhaka',
+      cumulativeBdtSaved:
+          (s.read<num>(AppConstants.boxProfile, 'bdt_saved_$userId') ?? 0)
+              .toDouble(),
+      prescriptionsScannedCount:
+          (s.read<num>(AppConstants.boxProfile, 'rx_count_$userId') ?? 0)
+              .toInt(),
+      syncedWithSheets:
+          s.read<bool>(AppConstants.boxProfile, 'synced_sheets') ?? false,
     );
-    await HiveStorageService.instance
-        .write(AppConstants.boxProfile, 'explicitly_signed_out', false);
-    await HiveStorageService.instance
-        .write(AppConstants.boxProfile, 'is_auth', true);
-    await HiveStorageService.instance
-        .write(AppConstants.boxProfile, 'is_demo', isDemoMode);
-    await HiveStorageService.instance
-        .write(AppConstants.boxProfile, 'identifier', identifier);
   }
 
-  Future<void> acceptInformedConsent() async {
-    state = state.copyWith(hasGivenInformedConsent: true);
-    await HiveStorageService.instance
-        .write(AppConstants.boxProfile, 'has_consent', true);
-  }
-
-  Future<void> updateAvatarAndPseudonym({
-    required String avatarEmoji,
-    required String pseudonymBn,
-    required String pseudonymEn,
+  /// Registers a real new user (Google Sheets DB + local Hive persistence).
+  Future<AuthResult> register({
+    required String fullName,
+    required String identifier,
+    required String password,
+    required String upazila,
   }) async {
-    state = state.copyWith(
-      avatarEmoji: avatarEmoji,
-      pseudonymBn: pseudonymBn,
-      pseudonymEn: pseudonymEn,
+    final res = await GoogleSheetsDbService.instance.register(
+      fullName: fullName,
+      identifier: identifier,
+      password: password,
+      upazila: upazila,
     );
-    await HiveStorageService.instance
-        .write(AppConstants.boxProfile, 'avatar', avatarEmoji);
-    await HiveStorageService.instance
-        .write(AppConstants.boxProfile, 'pseudonym_bn', pseudonymBn);
-    await HiveStorageService.instance
-        .write(AppConstants.boxProfile, 'pseudonym_en', pseudonymEn);
+    if (!res.success || res.user == null) {
+      return res;
+    }
+
+    await _applyAuthenticatedUser(
+      res.user!,
+      syncedWithSheets: res.syncedWithSheets,
+      remoteHabits: res.remoteHabits,
+      remoteMoods: res.remoteMoods,
+      remoteReminders: res.remoteReminders,
+    );
+    return res;
+  }
+
+  /// Logs in an existing user against Google Sheets DB (or local registered store).
+  Future<AuthResult> login({
+    required String identifier,
+    required String password,
+  }) async {
+    final res = await GoogleSheetsDbService.instance.login(
+      identifier: identifier,
+      password: password,
+    );
+    if (!res.success || res.user == null) {
+      return res;
+    }
+
+    await _applyAuthenticatedUser(
+      res.user!,
+      syncedWithSheets: res.syncedWithSheets,
+      remoteHabits: res.remoteHabits,
+      remoteMoods: res.remoteMoods,
+      remoteReminders: res.remoteReminders,
+    );
+    return res;
+  }
+
+  Future<void> _applyAuthenticatedUser(
+    AuthAccountRecord user, {
+    required bool syncedWithSheets,
+    List<dynamic>? remoteHabits,
+    List<dynamic>? remoteMoods,
+    List<dynamic>? remoteReminders,
+  }) async {
+    final s = HiveStorageService.instance;
+
+    // Seed per-user local cache with remote Google Sheets data when present
+    if (remoteHabits != null) {
+      await s.write(
+        AppConstants.boxHabits,
+        'habit_list_${user.userId}',
+        remoteHabits,
+      );
+    }
+    if (remoteMoods != null) {
+      await s.write(
+        AppConstants.boxMoods,
+        'mood_logs_${user.userId}',
+        remoteMoods,
+      );
+    }
+    if (remoteReminders != null) {
+      await s.write(
+        AppConstants.boxReminders,
+        'items_${user.userId}',
+        remoteReminders,
+      );
+    }
+
+    final savedBdt = syncedWithSheets
+        ? user.cumulativeBdtSaved
+        : (s.read<num>(AppConstants.boxProfile, 'bdt_saved_${user.userId}') ??
+                user.cumulativeBdtSaved)
+            .toDouble();
+    final savedRx = syncedWithSheets
+        ? user.prescriptionsScannedCount
+        : (s.read<num>(AppConstants.boxProfile, 'rx_count_${user.userId}') ??
+                user.prescriptionsScannedCount)
+            .toInt();
+
+    await s.write(AppConstants.boxProfile, 'is_auth', true);
+    await s.write(AppConstants.boxProfile, 'has_consent', true);
+    await s.write(AppConstants.boxProfile, 'user_id', user.userId);
+    await s.write(AppConstants.boxProfile, 'full_name', user.fullName);
+    await s.write(AppConstants.boxProfile, 'identifier', user.identifier);
+    await s.write(AppConstants.boxProfile, 'upazila', user.upazila);
+    await s.write(AppConstants.boxProfile, 'synced_sheets', syncedWithSheets);
+    await s.write(
+      AppConstants.boxProfile,
+      'bdt_saved_${user.userId}',
+      savedBdt,
+    );
+    await s.write(
+      AppConstants.boxProfile,
+      'rx_count_${user.userId}',
+      savedRx,
+    );
+
+    state = UserSessionState(
+      isAuthenticated: true,
+      hasGivenInformedConsent: true,
+      userId: user.userId,
+      fullName: user.fullName,
+      displayIdentifier: user.identifier,
+      upazila: user.upazila,
+      cumulativeBdtSaved: savedBdt,
+      prescriptionsScannedCount: savedRx,
+      syncedWithSheets: syncedWithSheets,
+    );
   }
 
   Future<void> updateUpazila(String upazila) async {
     state = state.copyWith(upazila: upazila);
     await HiveStorageService.instance
         .write(AppConstants.boxProfile, 'upazila', upazila);
+    if (state.userId.isNotEmpty) {
+      await GoogleSheetsDbService.instance
+          .updateProfileUpazila(state.userId, upazila);
+    }
   }
 
   Future<void> recordPrescriptionSavings(double savedBdt) async {
@@ -358,23 +427,31 @@ class UserSessionNotifier extends StateNotifier<UserSessionState> {
       cumulativeBdtSaved: total,
       prescriptionsScannedCount: count,
     );
-    await HiveStorageService.instance
-        .write(AppConstants.boxProfile, 'bdt_saved', total);
-    await HiveStorageService.instance
-        .write(AppConstants.boxProfile, 'rx_count', count);
+    if (state.userId.isNotEmpty) {
+      await HiveStorageService.instance
+          .write(AppConstants.boxProfile, 'bdt_saved_${state.userId}', total);
+      await HiveStorageService.instance
+          .write(AppConstants.boxProfile, 'rx_count_${state.userId}', count);
+    }
   }
 
   Future<void> signOutToOnboarding() async {
-    state = state.copyWith(
+    state = const UserSessionState(
       isAuthenticated: false,
       hasGivenInformedConsent: false,
+      userId: '',
+      fullName: '',
+      displayIdentifier: '',
+      upazila: 'Savar, Dhaka',
+      cumulativeBdtSaved: 0,
+      prescriptionsScannedCount: 0,
     );
-    await HiveStorageService.instance
-        .write(AppConstants.boxProfile, 'explicitly_signed_out', true);
     await HiveStorageService.instance
         .write(AppConstants.boxProfile, 'is_auth', false);
     await HiveStorageService.instance
         .write(AppConstants.boxProfile, 'has_consent', false);
+    await HiveStorageService.instance
+        .write(AppConstants.boxProfile, 'user_id', '');
   }
 }
 
@@ -383,63 +460,51 @@ final userSessionProvider =
   return UserSessionNotifier();
 });
 
-/// Smart Local Voice Reminders Provider (Medication dosage + Habit check-ins).
+/// Dynamic per-user Smart Voice Reminders Provider (starts empty — zero dummy reminders!).
 class RemindersNotifier extends StateNotifier<List<ScheduledVoiceReminder>> {
-  RemindersNotifier() : super(_loadInitial());
+  RemindersNotifier(this._userId) : super(_loadInitial(_userId));
 
-  static List<ScheduledVoiceReminder> _loadInitial() {
+  final String _userId;
+
+  String get _storageKey =>
+      _userId.isEmpty ? 'items_guest' : 'items_$_userId';
+
+  static List<ScheduledVoiceReminder> _loadInitial(String userId) {
+    if (userId.isEmpty) return const [];
     final saved = HiveStorageService.instance
-        .read<List<dynamic>>(AppConstants.boxReminders, 'items');
+        .read<List<dynamic>>(AppConstants.boxReminders, 'items_$userId');
     if (saved != null && saved.isNotEmpty) {
       return saved
           .whereType<Map<dynamic, dynamic>>()
           .map(ScheduledVoiceReminder.fromMap)
           .toList();
     }
-    return const [
-      ScheduledVoiceReminder(
-        id: 101,
-        titleBn: 'সকালের স্বাস্থ্য চেক-ইন ও পানি',
-        titleEn: 'Morning Hydration & Habit Check-in',
-        spokenMessageBn:
-            'শুভ সকাল! এক গ্লাস নিরাপদ পানি পান করুন এবং আজকের সুস্থ অভ্যাস শুরু করুন।',
-        spokenMessageEn:
-            'Good morning! Drink a glass of clean water and start your healthy habits today.',
-        hour: 8,
-        minute: 0,
-        category: 'habit',
-      ),
-      ScheduledVoiceReminder(
-        id: 102,
-        titleBn: 'রাতের আয়রন ও ফলিক এসিড ট্যাবলেট',
-        titleEn: 'Evening Iron & Folic Acid Tablet',
-        spokenMessageBn:
-            'রাতের খাবারের পর আপনার আয়রন ও ফলিক এসিড ট্যাবলেট খাওয়ার সময় হয়েছে।',
-        spokenMessageEn:
-            'Time to take your daily Iron and Folic Acid tablet after dinner.',
-        hour: 20,
-        minute: 30,
-        category: 'medication',
-      ),
-    ];
+    return const [];
   }
 
   Future<void> _persist() async {
+    if (_userId.isEmpty) return;
+    final serialized = state.map((r) => r.toMap()).toList();
     await HiveStorageService.instance.write(
       AppConstants.boxReminders,
-      'items',
-      state.map((r) => r.toMap()).toList(),
+      _storageKey,
+      serialized,
     );
+    await GoogleSheetsDbService.instance.syncReminders(_userId, serialized);
   }
 
-  Future<void> addOrUpdateReminders(List<ScheduledVoiceReminder> newItems) async {
+  Future<void> addOrUpdateReminders(
+    List<ScheduledVoiceReminder> newItems,
+  ) async {
     final map = {for (final r in state) r.id: r};
     for (final item in newItems) {
       map[item.id] = item;
       await NotificationService.instance.scheduleDailyReminder(item);
     }
     state = map.values.toList()
-      ..sort((a, b) => (a.hour * 60 + a.minute).compareTo(b.hour * 60 + b.minute));
+      ..sort(
+        (a, b) => (a.hour * 60 + a.minute).compareTo(b.hour * 60 + b.minute),
+      );
     await _persist();
   }
 
@@ -466,6 +531,6 @@ class RemindersNotifier extends StateNotifier<List<ScheduledVoiceReminder>> {
 
 final remindersProvider =
     StateNotifierProvider<RemindersNotifier, List<ScheduledVoiceReminder>>((ref) {
-  return RemindersNotifier();
+  final userId = ref.watch(userSessionProvider.select((s) => s.userId));
+  return RemindersNotifier(userId);
 });
-

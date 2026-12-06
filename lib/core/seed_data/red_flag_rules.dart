@@ -113,12 +113,12 @@ abstract final class RedFlagEngine {
       actionStepsBn: [
         'গর্ভাবস্থায় রক্তপাত, তীব্র মাথাব্যথা বা খিঁচুনি অত্যন্ত ঝুঁকিপূর্ণ।',
         'দেরি না করে জরুরি প্রসূতি সেবা আছে এমন হাসপাতালে যান।',
-        'রক্তের প্রয়োজন হলে সূচনার "রক্ত SOS" বাটন ব্যবহার করুন।',
+        'জরুরি পরামর্শের জন্য ১৬২৬৩ বা ৯৯৯ নম্বরে কল করুন।',
       ],
       actionStepsEn: [
         'Bleeding, severe headache, blurred vision, or seizures during pregnancy require immediate emergency obstetric care.',
         'Transport to the nearest Upazila Health Complex or district hospital immediately.',
-        'Use SHUCHONA Blood SOS if emergency blood donors are needed.',
+        'Call 16263 (Shastho Batayon) or 999 right away for emergency assistance.',
       ],
     ),
     _RedFlagRule(

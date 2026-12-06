@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shuchona/core/localization/app_locale.dart';
 import 'package:shuchona/core/offline_sync/app_state_providers.dart';
 import 'package:shuchona/core/offline_sync/gemini_ai_service.dart';
+import 'package:shuchona/core/offline_sync/google_sheets_db_service.dart';
 import 'package:shuchona/core/seed_data/red_flag_rules.dart';
 import 'package:uuid/uuid.dart';
 
@@ -62,12 +63,12 @@ class ChatbotNotifier extends StateNotifier<ChatbotState> {
         id: 'welcome_msg',
         isUser: false,
         text:
-            'আসসালামু আলাইকুম! আমি সূচনা — আপনার গোপনীয় বাংলা স্বাস্থ্য সাথী। নিচের মাইক্রোফোন বাটনে চাপ দিয়ে আপনার যেকোনো স্বাস্থ্য প্রশ্ন বলুন অথবা লিখুন।',
+            'আসসালামু আলাইকুম! আমি সূচনা — আপনার স্বাস্থ্য ও মানসিক প্রশান্তির বন্ধুর মতো AI সাথী। যেকোনো শারীরিক লক্ষণ, স্বাস্থ্য সমস্যা বা মানসিক চাপ নিয়ে মন খুলে লিখুন বা মাইকে বলুন।',
         textEn:
-            'Hello! I am SHUCHONA — your private health companion. Tap the microphone below to speak any health question in Bangla or English, or type below.',
+            'Hello! I am SHUCHONA — here to help like a caring friend for your health, symptoms, and mental stress. Type or speak freely in Bangla or English.',
         timestamp: DateTime.now(),
-        sourceBadgeBn: 'WHO ও DGHS নিরাপত্তা নির্দেশিকা',
-        sourceBadgeEn: 'WHO & DGHS Safety-Aligned Guide',
+        sourceBadgeBn: 'সূচনা AI • স্বাস্থ্য ও মানসিক সহায়ক',
+        sourceBadgeEn: 'SHUCHONA AI • Health & Support Companion',
       );
 
   /// Enters SHG Facilitator Guest Mode: stashes personal thread safely and starts
@@ -189,15 +190,16 @@ class ChatbotNotifier extends StateNotifier<ChatbotState> {
       isThinking: false,
     );
 
-    // Log anonymized telemetry ONLY if NOT in SHG Guest Mode
+    // Save chat turn to Google Sheets DB if signed in and NOT in Guest Mode
     if (!isGuest) {
-      _ref.read(offlineSyncProvider.notifier).recordSyncableAction(
-        actionType: 'chat_guidance_event',
-        anonymizedPayload: {
-          'upazila': _ref.read(userSessionProvider).upazila,
-          'locale': locale.name,
-        },
-      );
+      final userId = _ref.read(userSessionProvider).userId;
+      if (userId.isNotEmpty) {
+        GoogleSheetsDbService.instance.saveChatTurn(
+          userId: userId,
+          userMessage: text,
+          aiReply: reply.text,
+        );
+      }
     }
 
     return assistantMsg;

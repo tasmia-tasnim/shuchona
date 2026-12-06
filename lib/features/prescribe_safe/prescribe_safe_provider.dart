@@ -2,6 +2,7 @@ import 'dart:typed_data';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shuchona/core/offline_sync/app_state_providers.dart';
 import 'package:shuchona/core/offline_sync/gemini_ai_service.dart';
+import 'package:shuchona/core/offline_sync/google_sheets_db_service.dart';
 import 'package:shuchona/features/prescribe_safe/prescribe_safe_engine.dart';
 import 'package:shuchona/features/prescribe_safe/prescribe_safe_models.dart';
 
@@ -156,17 +157,31 @@ class PrescribeSafeNotifier extends StateNotifier<PrescribeSafeState> {
 
   void _recordAnonymizedSavings(PrescriptionAnalysisResult result) {
     if (_ref.read(shgGuestModeProvider)) return;
-    if (result.totalSavingsBdt > 0) {
-      _ref
-          .read(userSessionProvider.notifier)
-          .recordPrescriptionSavings(result.totalSavingsBdt);
-      _ref.read(offlineSyncProvider.notifier).recordSyncableAction(
-        actionType: 'prescribe_safe_savings',
-        anonymizedPayload: {
-          'savedBdt': result.totalSavingsBdt.round(),
-          'ddiFlags': result.ddiAlerts.length,
-          'upazila': _ref.read(userSessionProvider).upazila,
-        },
+    _ref
+        .read(userSessionProvider.notifier)
+        .recordPrescriptionSavings(result.totalSavingsBdt);
+
+    final userId = _ref.read(userSessionProvider).userId;
+    if (userId.isNotEmpty) {
+      GoogleSheetsDbService.instance.savePrescription(
+        userId: userId,
+        id: result.id,
+        doctorName: result.doctorName,
+        medicineCount: result.items.length,
+        savedBdt: result.totalSavingsBdt,
+        summary: result.overallSummaryEn.isNotEmpty
+            ? result.overallSummaryEn
+            : result.overallSummaryBn,
+        medicines: result.items
+            .map(
+              (i) => {
+                'brand': i.rawBrandName,
+                'generic': i.genericName,
+                'schedule': i.scheduleCode,
+                'days': i.durationDays,
+              },
+            )
+            .toList(),
       );
     }
   }

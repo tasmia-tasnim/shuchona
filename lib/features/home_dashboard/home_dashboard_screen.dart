@@ -11,20 +11,14 @@ import 'package:shuchona/core/widgets/progress_ring.dart';
 import 'package:shuchona/core/widgets/responsive_cards.dart';
 import 'package:shuchona/core/widgets/severity_badge.dart';
 import 'package:shuchona/core/widgets/shuchona_app_bar.dart';
-import 'package:shuchona/features/blood_alert/blood_alert_provider.dart';
 import 'package:shuchona/features/habit_tracker/habit_tracker_provider.dart';
 import 'package:shuchona/features/mental_wellness/mental_wellness_provider.dart';
 import 'package:shuchona/features/prescribe_safe/prescribe_safe_provider.dart';
 import 'package:shuchona/features/voice_chatbot/chatbot_provider.dart';
-import 'package:shuchona/features/womens_symptom_guide/symptom_guide_provider.dart';
 
-/// Home Dashboard Hub uniting all 18 SHUCHONA modules with:
-/// - Offline Sync Status Pill (tappable for live offline queue demo)
-/// - SHG Facilitator Zero-Trace Guest Mode Toggle
-/// - One-Tap Crimson "আমি কষ্টে আছি / I'm Struggling" Craving SOS CTA
-/// - Context-Aware Personalized Guidance Card with TTS
-/// - Daily Health Rings (Habit Adherence + Mood + PrescribeSafe BDT Savings)
-/// - Oversized Low-Literacy Accessible Module Grid
+/// Home Dashboard Hub with dynamic user metrics, AI Chat hero,
+/// Craving/Stress SOS, Prescription Scanner, Habit Tracker, Mental Wellness,
+/// and Find Care & Reminders.
 class HomeDashboardScreen extends ConsumerWidget {
   const HomeDashboardScreen({super.key});
 
@@ -38,20 +32,23 @@ class HomeDashboardScreen extends ConsumerWidget {
     final habits = ref.watch(habitTrackerProvider);
     final mood = ref.watch(mentalWellnessProvider);
     final nudge = ref.watch(personalizedGuidanceProvider);
-    final blood = ref.watch(bloodNetworkProvider);
     final s = AppStrings(locale);
 
     final completedCount = habits.where((h) => h.completedToday).length;
     final habitProgress = habits.isEmpty ? 0.0 : completedCount / habits.length;
     final primary = isDark ? AppColors.darkAccentBlue : AppColors.primaryTeal;
 
+    final displayName = session.fullName.isNotEmpty
+        ? session.fullName
+        : session.displayIdentifier;
+
     final upazilaLabel = s.isBn
         ? (AppConstants.upazilaBanglaNames[session.upazila] ?? session.upazila)
         : session.upazila;
 
     final greetingSpeech = s.tr(
-      'আসসালামু আলাইকুম ${session.pseudonymBn}। আজ আপনার $completedCount টি অভ্যাস সম্পন্ন হয়েছে। নিচের যেকোনো কার্ডে চাপ দিয়ে প্রেসক্রিপশন স্ক্যান, নারী স্বাস্থ্য গাইড, বা জরুরি রক্ত সহায়তা নিন।',
-      'Hello ${session.pseudonymEn}. You have completed $completedCount habits today. Tap any card below for PrescribeSafe BD, Women’s Health Guide, or Blood SOS.',
+      'আসসালামু আলাইকুম $displayName। সূচনা আপনার পাশে আছে। যেকোনো স্বাস্থ্য সমস্যা, মানসিক চাপ বা প্রেসক্রিপশন বুঝতে নিচের কার্ডে চাপ দিন।',
+      'Hello $displayName. SHUCHONA is here to help. Tap below to chat with SHUCHONA about any symptoms or stress, check a prescription, or track your daily habits.',
     );
 
     final gutter = ((MediaQuery.sizeOf(context).width - 880) / 2).clamp(
@@ -64,35 +61,66 @@ class HomeDashboardScreen extends ConsumerWidget {
       body: ListView(
         padding: EdgeInsets.fromLTRB(gutter, 16, gutter, 20),
         children: [
-          AccessibleCard(
-            backgroundColor: Theme.of(context).colorScheme.primaryContainer,
-            padding: const EdgeInsets.all(20),
+          // HERO CTA: "SHUCHONA is here to help" / "Chat with SHUCHONA"
+          Container(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: isDark
+                    ? [const Color(0xFF0F2940), const Color(0xFF0A1B2E)]
+                    : [const Color(0xFF0D6E6E), const Color(0xFF0A5454)],
+              ),
+              borderRadius: BorderRadius.circular(22),
+              boxShadow: [
+                BoxShadow(
+                  color: primary.withValues(alpha: 0.22),
+                  blurRadius: 18,
+                  offset: const Offset(0, 8),
+                ),
+              ],
+            ),
+            padding: const EdgeInsets.all(22),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
-                  s.tr('কথা বলে সাহায্য নিন', 'Ask for help by voice'),
-                  style: Theme.of(context).textTheme.headlineMedium,
+                  s.tr('সূচনা আপনার পাশে আছে', 'SHUCHONA is here to help'),
+                  style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w900,
+                  ),
                 ),
                 const SizedBox(height: 6),
                 Text(
                   s.tr(
-                    'মাইকে চাপ দিন, তারপর আপনার প্রশ্ন বলুন।',
-                    'Tap the microphone and say your question.',
+                    'যেকোনো স্বাস্থ্য লক্ষণ, মানসিক চাপ বা মনের কথা বন্ধুর মতো চ্যাট করুন বা বলে শুনান।',
+                    'Chat or speak freely about any health symptoms, mental stress, or support — like talking to a caring friend.',
                   ),
-                  style: Theme.of(context).textTheme.bodyLarge,
+                  style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                    color: Colors.white.withValues(alpha: 0.92),
+                  ),
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 18),
                 FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: Colors.white,
+                    foregroundColor: AppColors.primaryTealDark,
+                    minimumSize: const Size.fromHeight(54),
+                  ),
                   onPressed: () => context.push('/chatbot'),
-                  icon: const Icon(Icons.mic_rounded),
-                  label: Text(s.tr('কথা বলুন', 'Speak')),
+                  icon: const Icon(Icons.chat_bubble_rounded),
+                  label: Text(
+                    s.tr('সূচনার সাথে চ্যাট করুন', 'Chat with SHUCHONA'),
+                    style: const TextStyle(fontWeight: FontWeight.w900),
+                  ),
                 ),
               ],
             ),
           ),
           const SizedBox(height: 12),
-          // MODULE 11 ENTRY: Prominent "আমি কষ্টে আছি / I'm Struggling" Craving & Crisis SOS Button
+
+          // Craving & Stress SOS Button
           Material(
             color: isDark ? AppColors.darkAlertBg : AppColors.alertCrimsonDark,
             borderRadius: BorderRadius.circular(18),
@@ -170,7 +198,7 @@ class HomeDashboardScreen extends ConsumerWidget {
           ),
           const SizedBox(height: 12),
 
-          // Oversized Accessible 2-Column Module Grid
+          // Core Module Cards (Women's Health, Blood Help, Group Progress & NGO Reports removed)
           ResponsiveCards(
             children: [
               _ServiceCard(
@@ -178,50 +206,30 @@ class HomeDashboardScreen extends ConsumerWidget {
                 accent: primary,
                 title: s.tr('প্রেসক্রিপশন দেখুন', 'Check a prescription'),
                 subtitle: s.tr(
-                  'ছবি তুলে ওষুধের তথ্য দেখুন',
-                  'Take a photo to see medicine details',
+                  'ছবি তুলে ওষুধের পরিচিতি ও নিয়ম জানুন',
+                  'Upload a photo to understand your medicines',
                 ),
                 onTap: () => context.go('/prescribe-safe'),
-              ),
-              _ServiceCard(
-                icon: Icons.health_and_safety_rounded,
-                accent: AppColors.roseAccent,
-                title: s.tr('নারী স্বাস্থ্য গাইড', 'Women’s Health'),
-                subtitle: s.tr(
-                  'মাসিক ও স্তনের সমস্যা সম্পর্কে জানুন',
-                  'Learn about periods and breast health',
-                ),
-                onTap: () => context.go('/symptoms'),
-              ),
-              _ServiceCard(
-                icon: Icons.bloodtype_rounded,
-                accent: AppColors.alertCrimson,
-                title: s.tr('জরুরি রক্তের সহায়তা', 'Urgent blood help'),
-                subtitle: s.tr(
-                  'রক্তদাতা খুঁজুন বা রক্তের অনুরোধ করুন',
-                  'Find a donor or request blood',
-                ),
-                onTap: () => context.go('/blood'),
               ),
               _ServiceCard(
                 icon: Icons.check_circle_rounded,
                 accent: AppColors.secondaryEmerald,
                 title: s.tr('দৈনিক অভ্যাস', 'Habit Tracker'),
                 subtitle: s.tr(
-                  'আজ কী কী করেছেন, লিখে রাখুন',
-                  'Keep track of your daily habits',
+                  'আপনার নিজের সুস্থ অভ্যাস গড়ে তুলুন',
+                  'Create and track your daily habits',
                 ),
-                onTap: () => context.push('/habits'),
+                onTap: () => context.go('/habits'),
               ),
               _ServiceCard(
                 icon: Icons.self_improvement_rounded,
                 accent: AppColors.indigoSoft,
                 title: s.tr('মানসিক স্বাস্থ্য', 'Mental Wellness'),
                 subtitle: s.tr(
-                  'মনের খবর লিখুন ও পরামর্শ পড়ুন',
-                  'Record how you feel and read tips',
+                  'আজকের মুড লিখুন ও মানসিক প্রশান্তির টিপ পড়ুন',
+                  'Log how you feel and read calm wellness tips',
                 ),
-                onTap: () => context.push('/wellness'),
+                onTap: () => context.go('/wellness'),
               ),
               _ServiceCard(
                 icon: Icons.local_hospital_rounded,
@@ -239,13 +247,13 @@ class HomeDashboardScreen extends ConsumerWidget {
             ],
           ),
           const SizedBox(height: 20),
-          // Top Status Row: Offline Sync Pill + SHG Facilitator Guest Mode Toggle
+
+          // Status Row: Offline Sync Pill + Guest Mode Toggle
           Wrap(
             spacing: 8,
             runSpacing: 8,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              // Offline Sync Status Pill (tappable to demo offline queueing!)
               InkWell(
                 borderRadius: BorderRadius.circular(20),
                 onTap: () => ref
@@ -254,7 +262,7 @@ class HomeDashboardScreen extends ConsumerWidget {
                 child: Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 12,
-                    vertical: 12,
+                    vertical: 10,
                   ),
                   decoration: BoxDecoration(
                     color: sync.effectivelyOnline
@@ -292,7 +300,7 @@ class HomeDashboardScreen extends ConsumerWidget {
                               ? s.syncingNow
                               : (sync.effectivelyOnline
                                     ? s.onlineSynced
-                                    : '${s.offlineSaved}${sync.pendingQueueCount > 0 ? " (${s.formatDigits(sync.pendingQueueCount.toString())})" : ""}'),
+                                    : s.offlineSaved),
                           style: Theme.of(context).textTheme.labelSmall
                               ?.copyWith(
                                 fontWeight: FontWeight.w800,
@@ -310,8 +318,6 @@ class HomeDashboardScreen extends ConsumerWidget {
                   ),
                 ),
               ),
-
-              // SHG Facilitator Guest Mode Toggle Pill
               InkWell(
                 borderRadius: BorderRadius.circular(20),
                 onTap: () {
@@ -321,19 +327,16 @@ class HomeDashboardScreen extends ConsumerWidget {
                     ref
                         .read(chatbotProvider.notifier)
                         .resetForGuestMode(locale);
-                    ref.read(symptomGuideProvider.notifier).reset();
                     ref.read(prescribeSafeProvider.notifier).clearResult();
                   } else {
-                    // Full zero-trace cleanup on exit
                     ref.read(chatbotProvider.notifier).restorePersonalSession();
-                    ref.read(symptomGuideProvider.notifier).reset();
                     ref.read(prescribeSafeProvider.notifier).clearResult();
                   }
                 },
                 child: Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 12,
-                    vertical: 12,
+                    vertical: 10,
                   ),
                   decoration: BoxDecoration(
                     color: isGuest
@@ -356,7 +359,7 @@ class HomeDashboardScreen extends ConsumerWidget {
                       Icon(
                         isGuest
                             ? Icons.visibility_off_rounded
-                            : Icons.groups_rounded,
+                            : Icons.shield_outlined,
                         size: 16,
                         color: isGuest ? Colors.white : primary,
                       ),
@@ -382,7 +385,8 @@ class HomeDashboardScreen extends ConsumerWidget {
             ],
           ),
           const SizedBox(height: 14),
-          // Greeting & Personal Snapshot Card
+
+          // Dynamic Personal Snapshot Card (Zero Dummy Data!)
           AccessibleCard(
             padding: const EdgeInsets.all(18),
             child: Column(
@@ -399,8 +403,14 @@ class HomeDashboardScreen extends ConsumerWidget {
                       ),
                       child: Center(
                         child: Text(
-                          session.avatarEmoji,
-                          style: const TextStyle(fontSize: 30),
+                          displayName.isNotEmpty
+                              ? displayName.substring(0, 1).toUpperCase()
+                              : '🪷',
+                          style: TextStyle(
+                            fontSize: 24,
+                            fontWeight: FontWeight.w900,
+                            color: primary,
+                          ),
                         ),
                       ),
                     ),
@@ -411,8 +421,8 @@ class HomeDashboardScreen extends ConsumerWidget {
                         children: [
                           Text(
                             s.tr(
-                              'স্বাগতম, ${session.pseudonymBn}',
-                              'Welcome, ${session.pseudonymEn}',
+                              'স্বাগতম, $displayName',
+                              'Welcome, $displayName',
                             ),
                             style: Theme.of(context).textTheme.titleLarge,
                           ),
@@ -466,6 +476,15 @@ class HomeDashboardScreen extends ConsumerWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           _MiniMetricRow(
+                            icon: Icons.document_scanner_rounded,
+                            color: primary,
+                            label: s.tr('প্রেসক্রিপশন স্ক্যান', 'Prescriptions scanned'),
+                            value: s.formatDigits(
+                              session.prescriptionsScannedCount.toString(),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          _MiniMetricRow(
                             icon: Icons.savings_rounded,
                             color: AppColors.secondaryEmerald,
                             label: s.tr('ওষুধে সাশ্রয়', 'Medicine savings'),
@@ -474,18 +493,9 @@ class HomeDashboardScreen extends ConsumerWidget {
                           const SizedBox(height: 8),
                           _MiniMetricRow(
                             icon: Icons.mood_rounded,
-                            color: primary,
+                            color: AppColors.indigoSoft,
                             label: s.tr('আজকের মন', 'Today Mood'),
-                            value: _moodEmoji(mood.todayMoodScore),
-                          ),
-                          const SizedBox(height: 8),
-                          _MiniMetricRow(
-                            icon: Icons.bloodtype_rounded,
-                            color: AppColors.alertCrimson,
-                            label: s.tr('রক্তের অনুরোধ', 'Blood requests'),
-                            value: s.formatDigits(
-                              blood.activeRequests.length.toString(),
-                            ),
+                            value: _moodEmoji(mood.todayMoodScore, s),
                           ),
                         ],
                       ),
@@ -497,7 +507,7 @@ class HomeDashboardScreen extends ConsumerWidget {
           ),
           const SizedBox(height: 14),
 
-          // MODULE 13: Context-Aware Personalized Guidance Card
+          // Context-Aware Personalized Guidance Card
           AccessibleCard(
             backgroundColor: isDark
                 ? AppColors.darkTealBg
@@ -544,8 +554,10 @@ class HomeDashboardScreen extends ConsumerWidget {
                     Expanded(
                       child: FilledButton(
                         onPressed: () {
-                          if (nudge.actionRoute == '/prescribe-safe') {
-                            context.go('/prescribe-safe');
+                          if (nudge.actionRoute == '/prescribe-safe' ||
+                              nudge.actionRoute == '/habits' ||
+                              nudge.actionRoute == '/wellness') {
+                            context.go(nudge.actionRoute);
                           } else {
                             context.push(nudge.actionRoute);
                           }
@@ -574,13 +586,14 @@ class HomeDashboardScreen extends ConsumerWidget {
     );
   }
 
-  String _moodEmoji(int score) {
+  String _moodEmoji(int score, AppStrings s) {
     return switch (score) {
       1 => '😞',
       2 => '😟',
       3 => '😐',
       4 => '🙂',
-      _ => '😊',
+      5 => '😊',
+      _ => s.tr('এখনো দেওয়া হয়নি', 'Not logged'),
     };
   }
 }

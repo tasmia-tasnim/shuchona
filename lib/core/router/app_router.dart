@@ -4,7 +4,6 @@ import 'package:go_router/go_router.dart';
 import 'package:shuchona/core/offline_sync/app_state_providers.dart';
 import 'package:shuchona/core/tts_stt/voice_service.dart';
 import 'package:shuchona/core/widgets/main_shell_scaffold.dart';
-import 'package:shuchona/features/blood_alert/blood_alert_screen.dart';
 import 'package:shuchona/features/craving_sos/craving_sos_modal.dart';
 import 'package:shuchona/features/find_care/find_care_screen.dart';
 import 'package:shuchona/features/habit_tracker/habit_tracker_screen.dart';
@@ -13,7 +12,6 @@ import 'package:shuchona/features/mental_wellness/mental_wellness_screen.dart';
 import 'package:shuchona/features/onboarding_consent/onboarding_screen.dart';
 import 'package:shuchona/features/prescribe_safe/prescribe_safe_screen.dart';
 import 'package:shuchona/features/voice_chatbot/voice_chatbot_screen.dart';
-import 'package:shuchona/features/womens_symptom_guide/womens_symptom_guide_screen.dart';
 
 final _rootNavigatorKey = GlobalKey<NavigatorState>();
 
@@ -212,9 +210,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           StatefulShellBranch(
             routes: [
               GoRoute(
-                path: '/symptoms',
+                path: '/habits',
                 builder: (context, state) => const _TabBackToHomeGuard(
-                  child: WomensSymptomGuideScreen(),
+                  child: HabitTrackerScreen(showBackButton: false),
                 ),
               ),
             ],
@@ -222,29 +220,22 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           StatefulShellBranch(
             routes: [
               GoRoute(
-                path: '/blood',
-                builder: (context, state) =>
-                    const _TabBackToHomeGuard(child: BloodAlertScreen()),
+                path: '/wellness',
+                builder: (context, state) => const _TabBackToHomeGuard(
+                  child: MentalWellnessScreen(showBackButton: false),
+                ),
               ),
             ],
           ),
         ],
       ),
 
-      // Modules 2, 3 & 4: Voice AI Chatbot (launched from centered Mic CTA)
+      // Modules 2, 3 & 4: AI Chat & Voice Companion (launched from centered Chat CTA)
       GoRoute(
         path: '/chatbot',
         parentNavigatorKey: _rootNavigatorKey,
         pageBuilder: (context, state) =>
             _modalUpPage(state: state, child: const VoiceChatbotScreen()),
-      ),
-
-      // Module 8: Habit Tracker & Streaks
-      GoRoute(
-        path: '/habits',
-        parentNavigatorKey: _rootNavigatorKey,
-        pageBuilder: (context, state) =>
-            _slidePage(state: state, child: const HabitTrackerScreen()),
       ),
 
       // Module 11: One-Tap Craving & Crisis Support Full-Screen Modal
@@ -256,14 +247,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           fullscreenDialog: true,
           child: const CravingSosModal(),
         ),
-      ),
-
-      // Modules 12 & 13: Mental Wellness Tips & 7-Day Mood Analytics
-      GoRoute(
-        path: '/wellness',
-        parentNavigatorKey: _rootNavigatorKey,
-        pageBuilder: (context, state) =>
-            _slidePage(state: state, child: const MentalWellnessScreen()),
       ),
 
       // Modules 14, 15, 16 & 17: Find Care Directory & Smart Voice Reminders

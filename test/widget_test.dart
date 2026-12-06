@@ -3,15 +3,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shuchona/app.dart';
 import 'package:shuchona/core/localization/app_locale.dart';
 import 'package:shuchona/core/offline_sync/app_state_providers.dart';
-import 'package:shuchona/core/seed_data/blood_donors_seed.dart';
 import 'package:shuchona/core/seed_data/dgda_dims_drug_dataset.dart';
 import 'package:shuchona/core/seed_data/red_flag_rules.dart';
+import 'package:shuchona/features/habit_tracker/habit_tracker_provider.dart';
+import 'package:shuchona/features/mental_wellness/mental_wellness_provider.dart';
 import 'package:shuchona/features/prescribe_safe/prescribe_safe_engine.dart';
 import 'package:shuchona/features/prescribe_safe/prescribe_safe_models.dart';
 import 'package:shuchona/features/voice_chatbot/chatbot_provider.dart';
 
 void main() {
-  group('SHUCHONA Clinical Safety & PrescribeSafe AI Engine', () {
+  group('SHUCHONA Clinical Safety, AI PrescribeSafe & Dynamic Auth', () {
     test('DGDA/DIMS dataset contains at least 35 Bangladeshi drugs', () {
       expect(DgdaDimsDrugDataset.drugs.length, greaterThanOrEqualTo(35));
     });
@@ -81,23 +82,13 @@ void main() {
         usedLiveVisionApi: true,
       );
 
-      // Duplicate Paracetamol (Napa Extend + Ace Plus) caught deterministically
-      expect(
-        result.ddiAlerts.any((a) => a.isDuplicateIngredient),
-        isTrue,
-      );
-      // Fesol-Z at 74% triggers <85% Amber Pharmacist Verification Gate
+      expect(result.ddiAlerts.any((a) => a.isDuplicateIngredient), isTrue);
       expect(result.lowConfidenceCount, equals(1));
-      // Generic savings in BDT ৳ should be positive
       expect(result.totalSavingsBdt, greaterThan(50));
 
-      // Voice dosage scheduler must NOT auto-schedule <85% unverified drugs
       final alarms = PrescribeSafeEngine.buildVoiceDosageAlarms(result);
       expect(alarms.isNotEmpty, isTrue);
-      expect(
-        alarms.any((a) => a.titleEn.contains('Fesol-Z')),
-        isFalse,
-      );
+      expect(alarms.any((a) => a.titleEn.contains('Fesol-Z')), isFalse);
     });
 
     test('PrescribeSafe works for arbitrary non-DGDA medicines with AI description & duration', () {
@@ -131,7 +122,6 @@ void main() {
 
       expect(result.items.length, equals(1));
       final med = result.items.first;
-      // High-confidence medicine outside local DGDA table should NOT be flagged low OCR
       expect(med.needsPharmacistVerification, isFalse);
       expect(med.durationDays, equals(30));
       expect(med.basicDescriptionEn, contains('hair'));
@@ -139,14 +129,54 @@ void main() {
       expect(result.totalSavingsBdt, equals(0));
     });
 
-    test('Blood donor network enforces 90-day medical cooldown', () {
-      final inCooldown = BloodDonorsSeed.donors.where((d) => !d.isEligible);
-      final eligible = BloodDonorsSeed.donors.where((d) => d.isEligible);
-      expect(inCooldown.isNotEmpty, isTrue);
-      expect(eligible.isNotEmpty, isTrue);
-      for (final d in inCooldown) {
-        expect(d.daysSinceLastDonation, lessThan(90));
-      }
+    test('Real dynamic register & login validates credentials and starts with zero dummy data', () async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      // Fresh app starts unauthenticated (no fake auto-demo user)
+      expect(container.read(userSessionProvider).isAuthenticated, isFalse);
+
+      // Login with unregistered user fails
+      final badLogin = await container.read(userSessionProvider.notifier).login(
+            identifier: 'nobody@example.com',
+            password: 'secret',
+          );
+      expect(badLogin.success, isFalse);
+
+      // Register real new user succeeds
+      final reg = await container.read(userSessionProvider.notifier).register(
+            fullName: 'Tasmia Tasnim',
+            identifier: 'tasmia@example.com',
+            password: 'mypassword',
+            upazila: 'Savar, Dhaka',
+          );
+      expect(reg.success, isTrue);
+      expect(container.read(userSessionProvider).fullName, equals('Tasmia Tasnim'));
+      expect(container.read(userSessionProvider).cumulativeBdtSaved, equals(0));
+      expect(container.read(userSessionProvider).prescriptionsScannedCount, equals(0));
+
+      // Zero dummy habits, moods, or reminders for a fresh registered user
+      expect(container.read(habitTrackerProvider), isEmpty);
+      expect(container.read(mentalWellnessProvider).sevenDayMoods, isEmpty);
+      expect(container.read(remindersProvider), isEmpty);
+
+      // Sign out and verify wrong password is rejected, right password succeeds
+      await container.read(userSessionProvider.notifier).signOutToOnboarding();
+      final wrongPass = await container.read(userSessionProvider.notifier).login(
+            identifier: 'tasmia@example.com',
+            password: 'wrongpassword',
+          );
+      expect(wrongPass.success, isFalse);
+
+      final goodLogin = await container.read(userSessionProvider.notifier).login(
+            identifier: 'tasmia@example.com',
+            password: 'mypassword',
+          );
+      expect(goodLogin.success, isTrue);
+      expect(container.read(userSessionProvider).fullName, equals('Tasmia Tasnim'));
+
+      // Reset session cleanly for subsequent widget tests
+      await container.read(userSessionProvider.notifier).signOutToOnboarding();
     });
 
     test('Chatbot welcome message localizes between Bangla and English', () {
@@ -160,7 +190,7 @@ void main() {
   });
 
   testWidgets(
-      'SHUCHONA auto-logs into Demo Mode and omits removed Leaderboard & NGO features',
+      'SHUCHONA starts on real Login/Register screen and Home omits removed features',
       (WidgetTester tester) async {
     final container = ProviderContainer();
     addTearDown(container.dispose);
@@ -173,24 +203,26 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 300));
 
-    // Testers land directly on Home Dashboard without credentials
-    expect(find.textContaining('সূচনা'), findsWidgets);
-    expect(find.text('কথা বলে সাহায্য নিন'), findsOneWidget);
+    // Unauthenticated users land on Login / Register screen
+    expect(find.text('লগইন'), findsOneWidget);
+    expect(find.text('নতুন নিবন্ধন'), findsOneWidget);
 
-    // Removed features must not appear on Home Dashboard
+    // Register programmatically and verify Home Dashboard content
+    await container.read(userSessionProvider.notifier).register(
+          fullName: 'Tasmia',
+          identifier: 'tasmia.ui@example.com',
+          password: 'password123',
+          upazila: 'Savar, Dhaka',
+        );
+    await tester.pumpAndSettle();
+
+    expect(find.text('সূচনা আপনার পাশে আছে'), findsOneWidget);
+    expect(find.text('সূচনার সাথে চ্যাট করুন'), findsOneWidget);
+
+    // Removed features must NOT appear anywhere
+    expect(find.text('নারী স্বাস্থ্য গাইড'), findsNothing);
+    expect(find.text('জরুরি রক্তের সহায়তা'), findsNothing);
     expect(find.text('দলের অগ্রগতি'), findsNothing);
     expect(find.text('এনজিও প্রতিবেদন'), findsNothing);
-
-    // Signing out opens the Audio-Visual Onboarding & Consent flow cleanly
-    await container.read(userSessionProvider.notifier).signOutToOnboarding();
-    await tester.pumpAndSettle();
-
-    expect(find.text('অফলাইন ডেমো মোডে সরাসরি শুরু করুন'), findsOneWidget);
-
-    await tester.tap(find.text('অফলাইন ডেমো মোডে সরাসরি শুরু করুন'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('তথ্য গোপনীয়তা ও অবহিত সম্মতি'), findsOneWidget);
-    expect(find.text('আমি সম্মত ও এগিয়ে যান'), findsOneWidget);
   });
 }

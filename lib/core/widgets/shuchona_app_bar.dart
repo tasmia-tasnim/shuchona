@@ -106,9 +106,7 @@ class ShuchonaAppBar extends ConsumerWidget implements PreferredSizeWidget {
                 context.push('/care');
               }
             } else if (value == 'wellness') {
-              if (currentPath != '/wellness') {
-                context.push('/wellness');
-              }
+              context.go('/wellness');
             } else if (value == 'onboarding') {
               ref.read(userSessionProvider.notifier).signOutToOnboarding();
             }
@@ -153,13 +151,13 @@ class ShuchonaAppBar extends ConsumerWidget implements PreferredSizeWidget {
               child: Row(
                 children: [
                   const Icon(
-                    Icons.verified_user_rounded,
-                    color: AppColors.indigoSoft,
+                    Icons.logout_rounded,
+                    color: AppColors.alertCrimson,
                   ),
                   const SizedBox(width: 10),
                   Flexible(
                     child: Text(
-                      s.tr('লগইন ও গোপনীয়তা সম্মতি', 'Login & Privacy Consent'),
+                      s.tr('লগ আউট', 'Sign Out'),
                     ),
                   ),
                 ],

@@ -44,11 +44,11 @@ class AppStrings {
   String get exitGuestMode => tr('অতিথি মোড বন্ধ করুন', 'Exit Guest Mode');
 
   // Bottom Navigation
-  String get navHome => tr('শুরু', 'Home');
-  String get navRx => tr('ওষুধ', 'Medicine');
-  String get navSymptoms => tr('নারী স্বাস্থ্য', 'Women');
+  String get navHome => tr('হোম', 'Home');
+  String get navRx => tr('প্রেসক্রিপশন', 'Prescription');
+  String get navChat => tr('চ্যাট', 'Chat');
   String get navHabits => tr('অভ্যাস', 'Habits');
-  String get navBlood => tr('রক্ত', 'Blood');
+  String get navWellness => tr('মানসিক', 'Wellness');
   String get navCare => tr('হাসপাতাল', 'Find Care');
 
   // Craving & Crisis SOS

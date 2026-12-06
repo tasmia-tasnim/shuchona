@@ -514,17 +514,16 @@ class _FindCareScreenState extends ConsumerState<FindCareScreen> {
               const Divider(height: 24),
               ListTile(
                 contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.verified_user_rounded,
-                    color: AppColors.indigoSoft),
+                leading: const Icon(Icons.logout_rounded,
+                    color: AppColors.alertCrimson),
                 title: Text(
-                  s.tr('লগইন ও গোপনীয়তা সম্মতি দেখুন',
-                      'Account, Login & Privacy Consent'),
+                  s.tr('অ্যাকাউন্ট লগ আউট করুন', 'Sign Out of Account'),
                   style: const TextStyle(fontWeight: FontWeight.w800),
                 ),
                 subtitle: Text(
                   s.tr(
-                    'অটো-ডেমো সেশন • চাইলে ফোন OTP বা ইমেইল দিয়ে সাইন ইন করুন',
-                    'Auto Demo Active • Switch to Phone OTP / Email or review consent',
+                    'অন্য অ্যাকাউন্টে লগইন বা Google Sheets URL পরিবর্তন করুন',
+                    'Switch account or configure Google Sheets DB URL',
                   ),
                 ),
                 trailing: const Icon(Icons.chevron_right_rounded),

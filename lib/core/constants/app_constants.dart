@@ -20,6 +20,17 @@ abstract final class AppConstants {
   /// Groq multimodal vision model used for reading ANY prescription photo
   static const String groqVisionModel = 'qwen/qwen3.8-27b';
 
+  /// Google Sheets Database Spreadsheet ID
+  static const String googleSheetId =
+      '1IOXbPoLL0WFBYmyNXorz0thZGcVqJk4CLMWH7Z_Z-_M';
+
+  /// Deployed Google Apps Script Web App URL for live read/write to Google Sheets
+  /// Passed via --dart-define=GOOGLE_SHEETS_WEBAPP_URL=... or gitignored assets/config/api_keys.json
+  static const String googleSheetsWebAppUrl = String.fromEnvironment(
+    'GOOGLE_SHEETS_WEBAPP_URL',
+    defaultValue: '',
+  );
+
   /// Passed via: flutter run --dart-define=GEMINI_API_KEY=your_key
   static const String geminiApiKey = String.fromEnvironment(
     'GEMINI_API_KEY',
@@ -35,13 +46,10 @@ abstract final class AppConstants {
   static const String kaanPeteRoiHelpline = '01779554391';
   static const String monerBondhuHelpline = '01776632344';
 
-  /// PrescribeSafe BD confidence gate threshold (85%)
+  /// PrescribeSafe confidence gate threshold (85%)
   static const double ocrConfidenceThreshold = 0.85;
 
-  /// Blood donation mandatory medical cooldown (90 days)
-  static const int bloodCooldownDays = 90;
-
-  /// Supported Upazilas / Districts across rural & peri-urban Bangladesh
+  /// Supported Upazilas / Districts across Bangladesh
   static const List<String> bangladeshUpazilas = [
     'Savar, Dhaka',
     'Dhamrai, Dhaka',
@@ -64,37 +72,12 @@ abstract final class AppConstants {
     'Jessore Sadar, Jashore': 'যশোর সদর, যশোর',
   };
 
-  static const List<String> bloodGroups = [
-    'A+',
-    'A-',
-    'B+',
-    'B-',
-    'O+',
-    'O-',
-    'AB+',
-    'AB-',
-    'Unknown',
-  ];
-
-  /// Privacy-safe floral & nature avatars for user profiles
-  static const List<Map<String, String>> natureAvatars = [
-    {'id': 'shapla', 'emoji': '🪷', 'bn': 'শাপলা ফুল', 'en': 'Water Lily'},
-    {'id': 'kodom', 'emoji': '🌼', 'bn': 'কদম ফুল', 'en': 'Kodom Blossom'},
-    {'id': 'shiuli', 'emoji': '🌸', 'bn': 'শিউলি ফুল', 'en': 'Shiuli Jasmine'},
-    {'id': 'pata', 'emoji': '🌿', 'bn': 'সবুজ পাতা', 'en': 'Emerald Leaf'},
-    {'id': 'surjo', 'emoji': '🌻', 'bn': 'সূর্যমুখী', 'en': 'Sunflower'},
-    {'id': 'bhor', 'emoji': '🌅', 'bn': 'ভোরের আলো', 'en': 'Morning Dawn'},
-    {'id': 'prajapati', 'emoji': '🦋', 'bn': 'প্রজাপতি', 'en': 'Butterfly'},
-    {'id': 'nodi', 'emoji': '🌊', 'bn': 'শান্ত নদী', 'en': 'Calm River'},
-  ];
-
   /// Hive Box Names
   static const String boxProfile = 'shuchona_profile';
+  static const String boxUsers = 'shuchona_users';
   static const String boxHabits = 'shuchona_habits';
   static const String boxMoods = 'shuchona_moods';
   static const String boxSyncQueue = 'shuchona_sync_queue';
-  static const String boxBlood = 'shuchona_blood';
   static const String boxPrescriptions = 'shuchona_prescriptions';
   static const String boxReminders = 'shuchona_reminders';
 }
-

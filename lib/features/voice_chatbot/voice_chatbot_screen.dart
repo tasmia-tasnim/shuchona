@@ -5,7 +5,6 @@ import 'package:shuchona/core/constants/app_constants.dart';
 import 'package:shuchona/core/localization/app_strings.dart';
 import 'package:shuchona/core/offline_sync/app_state_providers.dart';
 import 'package:shuchona/core/theme/app_colors.dart';
-import 'package:shuchona/core/tts_stt/tts_listen_button.dart';
 import 'package:shuchona/core/tts_stt/voice_service.dart';
 import 'package:shuchona/core/tts_stt/voice_waveform_widget.dart';
 import 'package:shuchona/core/widgets/accessible_card.dart';
@@ -30,12 +29,39 @@ class VoiceChatbotScreen extends ConsumerStatefulWidget {
 class _VoiceChatbotScreenState extends ConsumerState<VoiceChatbotScreen> {
   final _controller = TextEditingController();
   final _scrollController = ScrollController();
+  bool _voiceAloudEnabled = false;
 
   @override
   void dispose() {
     _controller.dispose();
     _scrollController.dispose();
     super.dispose();
+  }
+
+  Future<void> _toggleVoiceAloud() async {
+    final next = !_voiceAloudEnabled;
+    setState(() => _voiceAloudEnabled = next);
+
+    final voiceNotifier = ref.read(voiceControllerProvider.notifier);
+    if (!next) {
+      await voiceNotifier.stopSpeaking();
+      return;
+    }
+
+    // When turning Voice Aloud ON, immediately read the latest assistant reply aloud
+    final locale = ref.read(localeProvider);
+    final messages = ref.read(chatbotProvider).messages;
+    final latestAssistant = messages.lastWhere(
+      (m) => !m.isUser,
+      orElse: () => messages.last,
+    );
+    if (!latestAssistant.isUser) {
+      await voiceNotifier.speak(
+        latestAssistant.localizedText(locale),
+        locale: locale,
+        tag: 'chat_aloud_${latestAssistant.id}',
+      );
+    }
   }
 
   Future<void> _submitText(String text) async {
@@ -45,7 +71,7 @@ class _VoiceChatbotScreenState extends ConsumerState<VoiceChatbotScreen> {
     final reply = await ref.read(chatbotProvider.notifier).sendMessage(text);
     _scrollToBottom();
 
-    // Auto-speak urgent red-flag alert immediately for low-literacy safety!
+    // Auto-speak urgent red-flag alert OR any AI reply when Voice Aloud is ON!
     final locale = ref.read(localeProvider);
     if (reply.redFlagMatch != null) {
       await ref
@@ -56,6 +82,14 @@ class _VoiceChatbotScreenState extends ConsumerState<VoiceChatbotScreen> {
                 : reply.redFlagMatch!.spokenAlertEn,
             locale: locale,
             tag: reply.id,
+          );
+    } else if (_voiceAloudEnabled) {
+      await ref
+          .read(voiceControllerProvider.notifier)
+          .speak(
+            reply.localizedText(locale),
+            locale: locale,
+            tag: 'chat_aloud_${reply.id}',
           );
     }
   }
@@ -108,28 +142,32 @@ class _VoiceChatbotScreenState extends ConsumerState<VoiceChatbotScreen> {
     final quickPrompts = s.isBn
         ? [
             'আমার অনেক চুল পড়ছে কয়েক সপ্তাহ ধরে',
+            'আজ মনটা খুব অস্থির ও মানসিক চাপ লাগছে',
+            'সূচনা নামটি কোথা থেকে এসেছে?',
             'আমার ২ মাস ধরে মাসিক অনিয়মিত',
-            'রক্তশূন্যতা ও দুর্বলতা দূর করতে কী খাব?',
-            'জর্দা ছাড়ার পর মন খুব অস্থির লাগছে',
-            'অতিরিক্ত রক্তপাত হচ্ছে ও মাথা ঘুরে যাচ্ছে',
           ]
         : [
             'I have been losing a lot of hair lately',
+            'I am feeling really stressed and overwhelmed',
+            'Where did the name SHUCHONA come from?',
             'My periods have been irregular for 2 months',
-            'What local foods help anemia and weakness?',
-            'Feeling stressed trying to quit betel nut',
-            'Having severe heavy bleeding and fainting',
           ];
+
+    final gutter = ((MediaQuery.sizeOf(context).width - 840) / 2).clamp(
+      14.0,
+      double.infinity,
+    );
 
     return Scaffold(
       appBar: ShuchonaAppBar(
-        title: s.tr('সূচনাকে বলুন', 'Talk to Shuchona'),
+        title: s.tr('সূচনার সাথে চ্যাট', 'Chat with SHUCHONA'),
         showBackButton: true,
         extraActions: [
           if (chat.messages.length > 1)
             IconButton(
               tooltip: s.tr('নতুন চ্যাট', 'New chat'),
               onPressed: () {
+                ref.read(voiceControllerProvider.notifier).stopSpeaking();
                 ref.read(chatbotProvider.notifier).clearConversation();
               },
               icon: const Icon(Icons.refresh_rounded),
@@ -138,39 +176,101 @@ class _VoiceChatbotScreenState extends ConsumerState<VoiceChatbotScreen> {
       ),
       body: Column(
         children: [
-          // Quick Starter Voice Phrases (Helpful for low-literacy & live stage demos)
+          // Top Voice Aloud Toggle Bar + Quick Starter Prompts
           Container(
             width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            color: isDark ? AppColors.darkCard : AppColors.lightCard,
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: quickPrompts
-                    .map(
-                      (prompt) => Padding(
-                        padding: const EdgeInsets.only(right: 8),
-                        child: ActionChip(
-                          avatar: Icon(
-                            Icons.record_voice_over_rounded,
-                            size: 16,
-                            color: primary,
+            padding: EdgeInsets.symmetric(horizontal: gutter, vertical: 10),
+            decoration: BoxDecoration(
+              color: isDark ? AppColors.darkCard : AppColors.lightCard,
+              border: Border(
+                bottom: BorderSide(
+                  color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
+                ),
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: FilledButton.tonalIcon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: _voiceAloudEnabled
+                              ? (isDark
+                                    ? AppColors.darkEmeraldBg
+                                    : AppColors.secondaryEmeraldDark)
+                              : (isDark
+                                    ? AppColors.darkCardElevated
+                                    : AppColors.lightCanvas),
+                          foregroundColor: _voiceAloudEnabled
+                              ? Colors.white
+                              : Theme.of(context).colorScheme.onSurface,
+                          minimumSize: const Size.fromHeight(44),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
                           ),
-                          label: Text(prompt),
-                          onPressed: () => _submitText(prompt),
+                        ),
+                        onPressed: _toggleVoiceAloud,
+                        icon: Icon(
+                          _voiceAloudEnabled
+                              ? (voice.isSpeaking
+                                    ? Icons.graphic_eq_rounded
+                                    : Icons.volume_up_rounded)
+                              : Icons.volume_off_rounded,
+                        ),
+                        label: Text(
+                          _voiceAloudEnabled
+                              ? (voice.isSpeaking
+                                    ? s.tr(
+                                        'ভয়েস চালু (শোনাচ্ছে — থামাতে চাপুন)',
+                                        'Voice Aloud ON (Speaking — Tap to Stop)',
+                                      )
+                                    : s.tr(
+                                        'ভয়েস চালু আছে (বন্ধ করতে চাপুন)',
+                                        'Voice Aloud ON (Tap to Stop)',
+                                      ))
+                              : s.tr(
+                                  'ভয়েস চালু করুন (বাংলা ও ইংরেজি)',
+                                  'Turn On Voice Aloud (Bangla & English)',
+                                ),
+                          style: const TextStyle(fontWeight: FontWeight.w800),
                         ),
                       ),
-                    )
-                    .toList(),
-              ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: quickPrompts
+                        .map(
+                          (prompt) => Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: ActionChip(
+                              avatar: Icon(
+                                Icons.chat_bubble_outline_rounded,
+                                size: 16,
+                                color: primary,
+                              ),
+                              label: Text(prompt),
+                              onPressed: () => _submitText(prompt),
+                            ),
+                          ),
+                        )
+                        .toList(),
+                  ),
+                ),
+              ],
             ),
           ),
 
-          // Chat Stream
+          // Chat Stream (centered column on wide Web monitors)
           Expanded(
             child: ListView.builder(
               controller: _scrollController,
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 18),
+              padding: EdgeInsets.fromLTRB(gutter, 14, gutter, 18),
               itemCount: chat.messages.length + (chat.isThinking ? 1 : 0),
               itemBuilder: (context, index) {
                 if (index >= chat.messages.length) {
@@ -277,24 +377,12 @@ class _VoiceChatbotScreenState extends ConsumerState<VoiceChatbotScreen> {
                                     : FontWeight.w500,
                               ),
                         ),
-                        const SizedBox(height: 12),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: [
-                            TtsListenButton(
-                              textToSpeak: displayText,
-                              tag: msg.id,
-                              compact: true,
-                              accentColor: isRedFlag
-                                  ? AppColors.alertCrimson
-                                  : primary,
-                              labelOverride: s.tr(
-                                'পড়ে শোনান',
-                                'Read Aloud',
-                              ),
-                            ),
-                            if (isRedFlag) ...[
+                        if (isRedFlag) ...[
+                          const SizedBox(height: 12),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
                               FilledButton.icon(
                                 style: FilledButton.styleFrom(
                                   backgroundColor: AppColors.alertCrimson,
@@ -330,8 +418,8 @@ class _VoiceChatbotScreenState extends ConsumerState<VoiceChatbotScreen> {
                                 label: Text(s.findClinic),
                               ),
                             ],
-                          ],
-                        ),
+                          ),
+                        ],
                       ],
                     ),
                   ),
@@ -341,14 +429,14 @@ class _VoiceChatbotScreenState extends ConsumerState<VoiceChatbotScreen> {
           ),
 
           // Pinned Compact Disclaimer
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-            child: MandatoryDisclaimerBanner(showListenButton: false),
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: gutter, vertical: 4),
+            child: const MandatoryDisclaimerBanner(showListenButton: false),
           ),
 
           // Voice Waveform + Push-to-Talk Bar
           Container(
-            padding: const EdgeInsets.fromLTRB(14, 10, 14, 16),
+            padding: EdgeInsets.fromLTRB(gutter, 10, gutter, 16),
             decoration: BoxDecoration(
               color: isDark ? AppColors.darkCard : AppColors.lightCard,
               border: Border(
