@@ -1,0 +1,86 @@
+============================================================
+           AI USAGE DECLARATION
+============================================================
+
+Name: Tasmia Tasnim
+Student ID: 22299255
+Assignment: SHUCHONA (সূচনা) — Women's AI Healthcare, Mental Support & Wellness App
+Date: 2026-12-09
+
+------------------------------------------------------------
+1. AI TOOLS USED (check all that apply)
+------------------------------------------------------------
+[ ] None
+[ ] ChatGPT
+[ ] GitHub Copilot
+[x] Google Gemini
+[ ] Claude
+[ ] Cursor
+[x] Other: Groq API (openai/gpt-oss-120b, qwen/qwen3.8-27b, openai/gpt-oss-20b via Antigravity AI coding assistant)
+
+------------------------------------------------------------
+2. PURPOSE OF AI USE (check all that apply)
+------------------------------------------------------------
+[x] Learning/understanding concepts
+[x] Debugging my code
+[x] Generating code snippets
+[x] Writing text content
+[x] Design/styling ideas
+[x] Image generation
+[ ] Other: ________________
+
+------------------------------------------------------------
+3. DESCRIPTION OF AI USE
+------------------------------------------------------------
+Briefly describe what you used AI for and how:
+
+Used Google Gemini (Antigravity AI assistant) to plan, scaffold, debug,
+and refine the Flutter codebase, responsive Web/Android UI, and Google
+Apps Script backend for SHUCHONA (সূচনা). Also integrated the Groq API
+directly into the application for:
+1) Bilingual (Bangla & English) healthcare, symptom, and empathetic
+   mental-support chat (including strict scope guards, mood-comfort
+   follow-ups, and AI-diagnosis disclaimers).
+2) Multimodal prescription photo OCR & plain-language medicine
+   explanations paired with deterministic local DGDA/DIMS and
+   drug-drug interaction checks.
+3) Dynamic daily habit suggestions generated from each user's chat
+   history alongside local streak tracking.
+
+AI was also used to debug Gradle/JDK build issues, configure Vercel web
+deployment, refine female Bangla/English text-to-speech selection, design
+the app logo, and write automated unit/widget tests. All generated code
+was reviewed, tested (`flutter analyze` and `flutter test`), and verified
+in the live APK build.
+
+------------------------------------------------------------
+4. AI-ASSISTED SECTIONS
+------------------------------------------------------------
+List specific files/sections where AI helped significantly:
+
+File: lib/core/offline_sync/gemini_ai_service.dart Section: Groq Chat, Mood-Comfort, Prescription Vision OCR & Habit Suggestion API integration
+File: lib/core/constants/clinical_prompts.dart Section: System prompts (healthcare scope guard, SHUCHONA origin story, mood-comfort prompt)
+File: lib/features/voice_chatbot/ Section: Voice/text chat UI, top Voice Aloud toggle & Mood Re-Check flow
+File: lib/features/prescribe_safe/ Section: Prescription photo analysis UI & PrescribeSafeEngine checks
+File: lib/features/habit_tracker/ Section: AI habit suggestions & 2-day miss streak calculator
+File: lib/features/mental_wellness/ Section: Mood check-in, breathing guidance & Talk with SHUCHONA flow
+File: lib/features/onboarding_consent/onboarding_screen.dart Section: Responsive Register/Login UI & Sheets connector dialog
+File: lib/core/offline_sync/google_sheets_db_service.dart & google_apps_script/Code.gs Section: Dynamic SHA-256 auth & Google Sheets database sync
+File: lib/core/tts_stt/voice_service.dart Section: Female Bangla/English TTS voice selection & sentence chunking
+File: test/widget_test.dart Section: Unit and widget tests for clinical rules, auth, streaks, and mood support
+
+------------------------------------------------------------
+5. DECLARATION
+------------------------------------------------------------
+I declare that:
+- This disclosure is complete and accurate
+- I understand all code in my submission
+- I can explain and modify my work if asked
+- I take full responsibility for my submission
+
+Signature: tasmia
+Date: 2026-12-09
+
+============================================================
+Save as: docs/AI_Declaration.txt
+============================================================
