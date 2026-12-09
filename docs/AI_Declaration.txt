@@ -79,7 +79,7 @@ I declare that:
 - I take full responsibility for my submission
 
 Signature: tasmia
-Date: 2026-12-09
+Date: 2026-12-02
 
 ============================================================
 Save as: docs/AI_Declaration.txt
