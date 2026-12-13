@@ -260,14 +260,27 @@ class UserSessionState {
 class UserSessionNotifier extends StateNotifier<UserSessionState> {
   UserSessionNotifier() : super(_load());
 
+  /// Bump when auth/session schema changes so upgrading an existing APK install
+  /// always starts cleanly on the Login / Register screen without deleting
+  /// registered users or their saved per-user data.
+  static const int _currentAuthSchemaVersion = 3;
+
   static UserSessionState _load() {
     final s = HiveStorageService.instance;
+    final schemaVer =
+        s.read<int>(AppConstants.boxProfile, 'auth_schema_version') ?? 0;
     final savedAuth = s.read<bool>(AppConstants.boxProfile, 'is_auth') ?? false;
     final savedConsent =
         s.read<bool>(AppConstants.boxProfile, 'has_consent') ?? false;
     final userId = s.read<String>(AppConstants.boxProfile, 'user_id') ?? '';
+    final identifier =
+        s.read<String>(AppConstants.boxProfile, 'identifier') ?? '';
 
-    if (!savedAuth || userId.isEmpty) {
+    if (schemaVer != _currentAuthSchemaVersion ||
+        !savedAuth ||
+        !savedConsent ||
+        !userId.startsWith('usr_') ||
+        identifier.trim().isEmpty) {
       return const UserSessionState(
         isAuthenticated: false,
         hasGivenInformedConsent: false,
@@ -285,8 +298,7 @@ class UserSessionNotifier extends StateNotifier<UserSessionState> {
       hasGivenInformedConsent: savedConsent,
       userId: userId,
       fullName: s.read<String>(AppConstants.boxProfile, 'full_name') ?? '',
-      displayIdentifier:
-          s.read<String>(AppConstants.boxProfile, 'identifier') ?? '',
+      displayIdentifier: identifier,
       upazila:
           s.read<String>(AppConstants.boxProfile, 'upazila') ?? 'Savar, Dhaka',
       cumulativeBdtSaved:
@@ -421,6 +433,11 @@ class UserSessionNotifier extends StateNotifier<UserSessionState> {
         : (s.read<num>(AppConstants.boxProfile, 'lng_${user.userId}') ?? 0)
             .toDouble();
 
+    await s.write(
+      AppConstants.boxProfile,
+      'auth_schema_version',
+      _currentAuthSchemaVersion,
+    );
     await s.write(AppConstants.boxProfile, 'is_auth', true);
     await s.write(AppConstants.boxProfile, 'has_consent', true);
     await s.write(AppConstants.boxProfile, 'user_id', user.userId);

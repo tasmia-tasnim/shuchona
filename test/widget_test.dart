@@ -407,6 +407,53 @@ void main() {
 
       await container.read(userSessionProvider.notifier).signOutToOnboarding();
     });
+
+    test('Multi-user register & login keeps each individual user completely isolated', () async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      // Register User A and add a habit
+      final regA = await container.read(userSessionProvider.notifier).register(
+            fullName: 'User Alpha',
+            identifier: 'alpha@example.com',
+            password: 'passA',
+            upazila: 'Savar, Dhaka',
+          );
+      expect(regA.success, isTrue);
+      await container.read(habitTrackerProvider.notifier).addCustomHabit(
+            titleBn: 'আলফা অভ্যাস',
+            titleEn: 'Alpha Habit',
+            emoji: '💧',
+            kind: HabitKind.buildHealthy,
+          );
+      expect(container.read(habitTrackerProvider).length, equals(1));
+
+      // Sign out and register User B -> must see ZERO of User A's habits
+      await container.read(userSessionProvider.notifier).signOutToOnboarding();
+      expect(container.read(userSessionProvider).isAuthenticated, isFalse);
+
+      final regB = await container.read(userSessionProvider.notifier).register(
+            fullName: 'User Beta',
+            identifier: 'beta@example.com',
+            password: 'passB',
+            upazila: 'Cumilla Sadar, Cumilla',
+          );
+      expect(regB.success, isTrue);
+      expect(container.read(userSessionProvider).fullName, equals('User Beta'));
+      expect(container.read(habitTrackerProvider), isEmpty);
+
+      // Sign out and log back in as User A -> User A's habit is restored
+      await container.read(userSessionProvider.notifier).signOutToOnboarding();
+      final loginA = await container.read(userSessionProvider.notifier).login(
+            identifier: 'alpha@example.com',
+            password: 'passA',
+          );
+      expect(loginA.success, isTrue);
+      expect(container.read(userSessionProvider).fullName, equals('User Alpha'));
+      expect(container.read(habitTrackerProvider).length, equals(1));
+
+      await container.read(userSessionProvider.notifier).signOutToOnboarding();
+    });
   });
 
   testWidgets(
