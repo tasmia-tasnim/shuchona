@@ -12,11 +12,11 @@ Built with **Flutter (Material 3)**, **Riverpod**, **GoRouter**, **Hive**, **Goo
 
 ## Download & Install on Android (Direct APK)
 
-[![Download SHUCHONA Android APK](https://img.shields.io/badge/Download_APK-SHUCHONA_v1.0.0_(39.8_MB)-0D6E6E?style=for-the-badge&logo=android&logoColor=white)](https://github.com/tasmia-tasnim/shuchona/raw/main/releases/SHUCHONA-v1.0.0.apk)
+[![Download SHUCHONA Android APK](https://img.shields.io/badge/Download_APK-SHUCHONA_v1.0.0_(39.9_MB)-0D6E6E?style=for-the-badge&logo=android&logoColor=white)](https://github.com/tasmia-tasnim/shuchona/raw/main/releases/SHUCHONA-v1.0.0.apk)
 
 - **Direct APK Link:** [releases/SHUCHONA-v1.0.0.apk](https://github.com/tasmia-tasnim/shuchona/raw/main/releases/SHUCHONA-v1.0.0.apk)
 - **Compatibility:** Android 7.0+ (`minSdk 24`, `targetSdk 36` — supports both 64-bit `arm64-v8a` and 32-bit `armeabi-v7a`)
-- **SHA-256:** `4e29cb097df06a577fa7d18ad29e6613e397d123edac730dd1a995fff9ed156b`
+- **SHA-256:** `953342ec8e7c27e3b9f6d8e4c0ba42e5abea0e0f58d0fac4ea9cdbb7d696e09d`
 
 ### Installation Steps on Any Android Phone
 1. Tap the **Download APK** button above on your Android device to download `SHUCHONA-v1.0.0.apk`.

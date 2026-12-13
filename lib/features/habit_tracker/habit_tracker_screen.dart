@@ -41,6 +41,22 @@ class _HabitTrackerScreenState extends ConsumerState<HabitTrackerScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // Auto-refresh AI habit suggestions whenever the user finishes a new AI chat
+    // (critical because MainShellScaffold keeps tabs mounted in an IndexedStack).
+    ref.listen<ChatbotState>(chatbotProvider, (prev, next) {
+      final hasUser = next.messages.any((m) => m.isUser);
+      final changed =
+          (prev?.messages.length ?? 0) != next.messages.length ||
+              ((prev?.isThinking ?? false) && !next.isThinking);
+      if (hasUser && changed && !next.isThinking) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) {
+            ref.read(aiHabitSuggestionsProvider.notifier).refreshIfNeeded();
+          }
+        });
+      }
+    });
+
     final locale = ref.watch(localeProvider);
     final isDark = ref.watch(highContrastDarkProvider);
     final habits = ref.watch(habitTrackerProvider);
@@ -171,6 +187,7 @@ class _HabitTrackerScreenState extends ConsumerState<HabitTrackerScreen> {
             onRefresh: () => ref
                 .read(aiHabitSuggestionsProvider.notifier)
                 .generateSuggestions(),
+            onConfigureApiKey: () => _showGroqKeyDialog(context, ref, s),
             onAccept: (suggestion) async {
               await ref
                   .read(habitTrackerProvider.notifier)
@@ -427,6 +444,67 @@ class _HabitTrackerScreenState extends ConsumerState<HabitTrackerScreen> {
     );
     titleCtrl.dispose();
   }
+
+  Future<void> _showGroqKeyDialog(
+    BuildContext context,
+    WidgetRef ref,
+    AppStrings s,
+  ) async {
+    await GeminiAiService.instance.loadLocalApiKeys();
+    if (!context.mounted) return;
+    final keyCtrl = TextEditingController();
+    final currentMask = GeminiAiService.instance.maskedGroqKey;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(
+          s.tr('Groq AI API কী সেট করুন', 'Configure Groq AI API Key'),
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              s.tr(
+                'সূচনার সাথে চ্যাট এবং আপনার চ্যাট থেকে স্বয়ংক্রিয় অভ্যাস সাজেশন তৈরি করতে একটি সক্রিয় Groq API কী (gsk_...) প্রয়োজন।\n\nবর্তমান অবস্থা: $currentMask',
+                'SHUCHONA uses the Groq API (https://api.groq.com) for chat and personalized AI habit suggestions.\n\nCurrent key: $currentMask',
+              ),
+              style: Theme.of(ctx).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: keyCtrl,
+              decoration: InputDecoration(
+                labelText: s.tr('নতুন Groq API কী (gsk_...)', 'New Groq API Key (gsk_...)'),
+                hintText: 'gsk_...',
+                border: const OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: Text(s.tr('বাতিল', 'Cancel')),
+          ),
+          FilledButton(
+            onPressed: () async {
+              final clean = keyCtrl.text.trim();
+              if (clean.isEmpty) return;
+              await GeminiAiService.instance.setGroqApiKey(clean);
+              if (ctx.mounted) Navigator.of(ctx).pop();
+              await ref
+                  .read(aiHabitSuggestionsProvider.notifier)
+                  .generateSuggestions();
+            },
+            child: Text(s.tr('সংরক্ষণ ও রিফ্রেশ', 'Save & Refresh')),
+          ),
+        ],
+      ),
+    );
+    keyCtrl.dispose();
+  }
 }
 
 class _AiSuggestionsSection extends StatelessWidget {
@@ -437,6 +515,7 @@ class _AiSuggestionsSection extends StatelessWidget {
     required this.primary,
     required this.isDark,
     required this.onRefresh,
+    required this.onConfigureApiKey,
     required this.onAccept,
     required this.onDismiss,
     required this.onOpenChat,
@@ -448,6 +527,7 @@ class _AiSuggestionsSection extends StatelessWidget {
   final Color primary;
   final bool isDark;
   final VoidCallback onRefresh;
+  final VoidCallback onConfigureApiKey;
   final void Function(SuggestedHabit suggestion) onAccept;
   final void Function(String id) onDismiss;
   final VoidCallback onOpenChat;
@@ -477,6 +557,11 @@ class _AiSuggestionsSection extends StatelessWidget {
                     fontWeight: FontWeight.w900,
                   ),
                 ),
+              ),
+              IconButton(
+                tooltip: s.tr('Groq API কী সেট করুন', 'Configure Groq API key'),
+                onPressed: aiState.isLoading ? null : onConfigureApiKey,
+                icon: const Icon(Icons.vpn_key_outlined, size: 20),
               ),
               if (hasUserChats)
                 IconButton(
@@ -529,11 +614,23 @@ class _AiSuggestionsSection extends StatelessWidget {
               s.tr(aiState.errorBn ?? '', aiState.errorEn ?? ''),
               style: Theme.of(context).textTheme.bodySmall,
             ),
-            const SizedBox(height: 8),
-            OutlinedButton.icon(
-              onPressed: onRefresh,
-              icon: const Icon(Icons.refresh_rounded, size: 18),
-              label: Text(s.tr('আবার চেষ্টা করুন', 'Try Again')),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: onRefresh,
+                  icon: const Icon(Icons.refresh_rounded, size: 18),
+                  label: Text(s.tr('আবার চেষ্টা করুন', 'Try Again')),
+                ),
+                if (aiState.isKeyProblem)
+                  FilledButton.icon(
+                    onPressed: onConfigureApiKey,
+                    icon: const Icon(Icons.vpn_key_rounded, size: 18),
+                    label: Text(s.tr('API কী সেট করুন', 'Set API Key')),
+                  ),
+              ],
             ),
           ] else if (aiState.suggestions.isEmpty) ...[
             Text(

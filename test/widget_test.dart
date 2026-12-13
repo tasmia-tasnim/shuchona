@@ -283,6 +283,67 @@ void main() {
         contains('updated your mood'),
       );
     });
+
+    test('HabitTracker supports manual creation, AI suggestion start, multi-day streak & deletion', () async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      await container.read(userSessionProvider.notifier).register(
+            fullName: 'Habit Tester',
+            identifier: 'habits.test@example.com',
+            password: 'password123',
+            upazila: 'Savar, Dhaka',
+          );
+
+      final notifier = container.read(habitTrackerProvider.notifier);
+
+      // 1. Manually create a habit and track streak across days
+      await notifier.addCustomHabit(
+        titleBn: 'পানি পান',
+        titleEn: 'Drink 8 glasses of water',
+        emoji: '💧',
+        kind: HabitKind.buildHealthy,
+      );
+      expect(container.read(habitTrackerProvider).length, equals(1));
+      final customId = container.read(habitTrackerProvider).first.id;
+
+      // Day 1 & Day 2 check-in -> streak == 2
+      await notifier.toggleHabitToday(
+        customId,
+        nowOverride: DateTime(2026, 12, 11),
+      );
+      await notifier.toggleHabitToday(
+        customId,
+        nowOverride: DateTime(2026, 12, 12),
+      );
+      final day2Habit =
+          container.read(habitTrackerProvider).firstWhere((h) => h.id == customId);
+      expect(day2Habit.streakDays, equals(2));
+
+      // 2. Start an AI-suggested habit
+      await notifier.startSuggestedHabit(
+        const SuggestedHabit(
+          id: 'ai_1',
+          titleBn: 'শাকসবজি ও ডিম খাওয়া',
+          titleEn: 'Eat iron-rich greens & eggs',
+          reasonBn: 'চুল পড়া কমাতে সাহায্য করে।',
+          reasonEn: 'Helps reduce hair thinning.',
+          emoji: '🥬',
+          isQuitHabit: false,
+        ),
+      );
+      expect(container.read(habitTrackerProvider).length, equals(2));
+      expect(
+        container.read(habitTrackerProvider).any((h) => h.aiSuggested),
+        isTrue,
+      );
+
+      // 3. Delete custom habit
+      await notifier.removeHabit(customId);
+      expect(container.read(habitTrackerProvider).length, equals(1));
+
+      await container.read(userSessionProvider.notifier).signOutToOnboarding();
+    });
   });
 
   testWidgets(

@@ -150,6 +150,7 @@ class AiHabitSuggestionsState {
     this.isLoading = false,
     this.suggestions = const [],
     this.lastAnalyzedMessageCount = 0,
+    this.errorCode,
     this.errorBn,
     this.errorEn,
   });
@@ -157,13 +158,18 @@ class AiHabitSuggestionsState {
   final bool isLoading;
   final List<SuggestedHabit> suggestions;
   final int lastAnalyzedMessageCount;
+  final String? errorCode;
   final String? errorBn;
   final String? errorEn;
+
+  bool get isKeyProblem =>
+      errorCode == 'invalid_key' || errorCode == 'missing_key';
 
   AiHabitSuggestionsState copyWith({
     bool? isLoading,
     List<SuggestedHabit>? suggestions,
     int? lastAnalyzedMessageCount,
+    String? errorCode,
     String? errorBn,
     String? errorEn,
     bool clearError = false,
@@ -173,6 +179,7 @@ class AiHabitSuggestionsState {
       suggestions: suggestions ?? this.suggestions,
       lastAnalyzedMessageCount:
           lastAnalyzedMessageCount ?? this.lastAnalyzedMessageCount,
+      errorCode: clearError ? null : (errorCode ?? this.errorCode),
       errorBn: clearError ? null : (errorBn ?? this.errorBn),
       errorEn: clearError ? null : (errorEn ?? this.errorEn),
     );
@@ -205,13 +212,13 @@ class AiHabitSuggestionsNotifier extends StateNotifier<AiHabitSuggestionsState> 
 
   bool get hasChatHistory => _extractUserChatTurns().any((t) => t.isUser);
 
-  /// Auto-generates suggestions when the user opens Habit Tracker and has new chats.
+  /// Auto-generates suggestions when the user opens Habit Tracker or finishes new chats.
   Future<void> refreshIfNeeded() async {
     final turns = _extractUserChatTurns();
     final userCount = turns.where((t) => t.isUser).length;
     if (userCount == 0 || state.isLoading) return;
     if (userCount == state.lastAnalyzedMessageCount &&
-        state.suggestions.isNotEmpty) {
+        (state.suggestions.isNotEmpty || state.errorCode != null)) {
       return;
     }
     await generateSuggestions();
@@ -229,6 +236,8 @@ class AiHabitSuggestionsNotifier extends StateNotifier<AiHabitSuggestionsState> 
     if (!allowNetwork) {
       state = state.copyWith(
         isLoading: false,
+        lastAnalyzedMessageCount: userCount,
+        errorCode: 'offline',
         errorBn: 'AI অভ্যাস সাজেশন পেতে ইন্টারনেট সংযোগ চালু করুন।',
         errorEn: 'Turn on internet connection to get AI habit suggestions.',
       );
@@ -242,27 +251,46 @@ class AiHabitSuggestionsNotifier extends StateNotifier<AiHabitSuggestionsState> 
         .map((h) => '${h.titleEn} (${h.titleBn})')
         .toList();
 
-    final results = await GeminiAiService.instance.suggestHabitsFromChats(
+    final result = await GeminiAiService.instance.suggestHabitsFromChats(
       recentChats: turns,
       existingHabitTitles: existingTitles,
       isOnline: allowNetwork,
     );
 
     if (!mounted) return;
-    if (results.isEmpty) {
+    if (result.habits.isEmpty) {
+      final code = result.errorCode ?? 'api_error';
+      final (errBn, errEn) = switch (code) {
+        'missing_key' => (
+            'Groq API কী সেট করা নেই। নিচের বাটনে চাপ দিয়ে আপনার Groq API কী দিন।',
+            'Groq API key is not configured. Tap "Set API Key" below to connect your Groq API.',
+          ),
+        'invalid_key' => (
+            'Groq API কী-টি বাতিল বা মেয়াদোত্তীর্ণ (401 Invalid API Key)। নিচের বাটনে চাপ দিয়ে নতুন Groq API কী সেট করুন।',
+            'Your Groq API key was rejected or expired (401 Invalid API Key). Tap "Set API Key" below to enter a fresh Groq key.',
+          ),
+        'rate_limit' => (
+            'Groq API-তে এখন অতিরিক্ত অনুরোধের চাপ রয়েছে। কয়েক সেকেন্ড পর আবার রিফ্রেশ করুন।',
+            'Groq API rate limit reached briefly. Please tap Try Again in a few seconds.',
+          ),
+        _ => (
+            'এখন AI সাজেশন তৈরি করা যায়নি। ইন্টারনেট যাচাই করে আবার চেষ্টা করুন।',
+            'Could not generate AI suggestions right now. Please check your connection and tap Try Again.',
+          ),
+      };
       state = state.copyWith(
         isLoading: false,
-        errorBn:
-            'এখন সাজেশন তৈরি করা যায়নি। একটু পর আবার "সাজেশন রিফ্রেশ" চাপুন।',
-        errorEn:
-            'Could not generate suggestions right now. Tap Refresh to try again.',
+        lastAnalyzedMessageCount: userCount,
+        errorCode: code,
+        errorBn: errBn,
+        errorEn: errEn,
       );
       return;
     }
 
     state = state.copyWith(
       isLoading: false,
-      suggestions: results,
+      suggestions: result.habits,
       lastAnalyzedMessageCount: userCount,
       clearError: true,
     );

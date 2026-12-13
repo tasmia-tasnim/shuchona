@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:shuchona/core/constants/app_constants.dart';
 import 'package:shuchona/core/constants/clinical_prompts.dart';
 import 'package:shuchona/core/localization/app_locale.dart';
+import 'package:shuchona/core/offline_sync/hive_storage_service.dart';
 import 'package:shuchona/features/prescribe_safe/prescribe_safe_models.dart';
 
 /// Lightweight conversation turn passed to the AI chat model for multi-turn memory.
@@ -40,9 +41,25 @@ class SuggestedHabit {
   final bool isQuitHabit;
 }
 
+/// Structured result from Groq habit suggestion endpoint so the UI can distinguish
+/// invalid/missing keys from offline state or transient API errors.
+class SuggestedHabitsResult {
+  const SuggestedHabitsResult({
+    this.habits = const [],
+    this.errorCode,
+    this.errorDetail,
+  });
+
+  final List<SuggestedHabit> habits;
+  final String? errorCode;
+  final String? errorDetail;
+
+  bool get hasError => errorCode != null;
+}
+
 /// Unified AI Service supporting:
-/// 1. Live Groq multi-turn conversational AI (`GROQ_API_KEY` via `--dart-define`
-///    or gitignored `assets/config/api_keys.json`)
+/// 1. Live Groq multi-turn conversational AI (`GROQ_API_KEY` via Hive setting,
+///    `--dart-define`, or gitignored `assets/config/api_keys.json`)
 /// 2. Live Gemini Multimodal Vision OCR & fallback chat (`GEMINI_API_KEY`)
 /// 3. WHO & DGHS Bangladesh grounded offline clinical RAG fallback when offline
 class GeminiAiService {
@@ -50,13 +67,23 @@ class GeminiAiService {
 
   static final GeminiAiService instance = GeminiAiService._();
 
+  String _hiveGroqKey = '';
   String _runtimeGroqKey = '';
   String _runtimeGeminiKey = '';
   bool _localKeysLoaded = false;
 
-  /// Loads API keys from the gitignored local asset `assets/config/api_keys.json`
-  /// if present. Missing files are ignored cleanly so fresh clones build & run.
+  /// Loads API keys from local Hive override and the gitignored local asset
+  /// `assets/config/api_keys.json` if present.
   Future<void> loadLocalApiKeys() async {
+    final saved = HiveStorageService.instance.read<String>(
+      AppConstants.boxProfile,
+      'groq_api_key',
+      defaultValue: '',
+    );
+    if (saved != null && saved.trim().isNotEmpty) {
+      _hiveGroqKey = saved.trim();
+    }
+
     if (_localKeysLoaded) return;
     _localKeysLoaded = true;
     try {
@@ -77,9 +104,28 @@ class GeminiAiService {
     }
   }
 
+  /// Saves or updates a user-provided Groq API key locally in Hive so AI features
+  /// continue working even if a bundled key expires or needs rotation.
+  Future<void> setGroqApiKey(String key) async {
+    final clean = key.trim();
+    _hiveGroqKey = clean;
+    await HiveStorageService.instance.write(
+      AppConstants.boxProfile,
+      'groq_api_key',
+      clean,
+    );
+  }
+
   String get _effectiveGroqKey {
+    if (_hiveGroqKey.isNotEmpty) return _hiveGroqKey;
     final envKey = AppConstants.groqApiKey.trim();
     return envKey.isNotEmpty ? envKey : _runtimeGroqKey;
+  }
+
+  String get maskedGroqKey {
+    final key = _effectiveGroqKey;
+    if (key.length < 10) return key.isEmpty ? 'Not set' : 'Configured';
+    return '${key.substring(0, 8)}...${key.substring(key.length - 4)}';
   }
 
   String get _effectiveGeminiKey {
@@ -241,23 +287,35 @@ class GeminiAiService {
   }
 
   /// Dynamically generates 3–4 personalized daily habit suggestions from the
-  /// user's recent SHUCHONA AI chat messages using the same Groq API.
-  Future<List<SuggestedHabit>> suggestHabitsFromChats({
+  /// user's latest SHUCHONA AI chat messages using the Groq API endpoint.
+  Future<SuggestedHabitsResult> suggestHabitsFromChats({
     required List<ChatTurn> recentChats,
     required List<String> existingHabitTitles,
     required bool isOnline,
   }) async {
     await loadLocalApiKeys();
-    if (!hasGroqApiKey || !isOnline || recentChats.isEmpty) {
-      return const [];
+    if (!isOnline) {
+      return const SuggestedHabitsResult(errorCode: 'offline');
+    }
+    if (!hasGroqApiKey) {
+      return const SuggestedHabitsResult(errorCode: 'missing_key');
+    }
+    if (recentChats.isEmpty) {
+      return const SuggestedHabitsResult();
     }
 
-    final transcript = recentChats
-        .take(14)
+    // Use the MOST RECENT 14 turns so new symptom discussions drive habit ideas.
+    final latestTurns = recentChats.length > 14
+        ? recentChats.sublist(recentChats.length - 14)
+        : recentChats;
+    final transcript = latestTurns
         .map((t) => '${t.isUser ? "User" : "SHUCHONA"}: ${t.content}')
         .join('\n');
 
     final uri = Uri.parse(AppConstants.groqChatEndpoint);
+    var sawRateLimit = false;
+    String? lastErrDetail;
+
     for (final modelId in AppConstants.groqChatModels) {
       try {
         final payload = <String, dynamic>{
@@ -303,15 +361,36 @@ class GeminiAiService {
             final raw = (msg?['content'] as String? ?? '').trim();
             final parsed = parseSuggestedHabitsJson(raw);
             if (parsed.isNotEmpty) {
-              return parsed;
+              return SuggestedHabitsResult(habits: parsed);
             }
+            lastErrDetail = 'parse_empty';
           }
+        } else if (response.statusCode == 401 || response.statusCode == 403) {
+          final body = utf8.decode(response.bodyBytes);
+          debugPrint('SHUCHONA Groq Auth HTTP ${response.statusCode}: $body');
+          return SuggestedHabitsResult(
+            errorCode: 'invalid_key',
+            errorDetail: 'HTTP ${response.statusCode}',
+          );
+        } else if (response.statusCode == 429) {
+          sawRateLimit = true;
+          lastErrDetail = 'HTTP 429';
+        } else {
+          lastErrDetail = 'HTTP ${response.statusCode}';
+          debugPrint(
+            'SHUCHONA Habit Suggestion ($modelId) HTTP ${response.statusCode}: ${utf8.decode(response.bodyBytes)}',
+          );
         }
       } catch (e) {
+        lastErrDetail = e.toString();
         debugPrint('SHUCHONA Habit Suggestion ($modelId) error: $e');
       }
     }
-    return const [];
+
+    return SuggestedHabitsResult(
+      errorCode: sawRateLimit ? 'rate_limit' : 'api_error',
+      errorDetail: lastErrDetail,
+    );
   }
 
   /// Parses Groq JSON into typed `SuggestedHabit` cards.
