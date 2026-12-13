@@ -4,7 +4,6 @@ import 'package:go_router/go_router.dart';
 import 'package:shuchona/core/constants/app_constants.dart';
 import 'package:shuchona/core/localization/app_strings.dart';
 import 'package:shuchona/core/offline_sync/app_state_providers.dart';
-import 'package:shuchona/core/offline_sync/google_sheets_db_service.dart';
 import 'package:shuchona/core/offline_sync/notification_service.dart';
 import 'package:shuchona/core/theme/app_colors.dart';
 import 'package:shuchona/core/tts_stt/tts_listen_button.dart';
@@ -28,7 +27,6 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   bool _showPassword = false;
   bool _showConfirmPassword = false;
   bool _consentChecked = false;
-  bool _showSheetsConfig = false;
   String? _errorText;
   String _selectedUpazila = AppConstants.bangladeshUpazilas.first;
 
@@ -36,9 +34,6 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   final _identifierController = TextEditingController();
   final _passwordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
-  final _sheetsUrlController = TextEditingController(
-    text: GoogleSheetsDbService.instance.webAppUrl,
-  );
 
   @override
   void dispose() {
@@ -46,7 +41,6 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     _identifierController.dispose();
     _passwordController.dispose();
     _confirmPasswordController.dispose();
-    _sheetsUrlController.dispose();
     super.dispose();
   }
 
@@ -161,50 +155,12 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     }
   }
 
-  Future<void> _saveSheetsUrl() async {
-    final s = AppStrings(ref.read(localeProvider));
-    final url = _sheetsUrlController.text.trim();
-    if (url.isNotEmpty && !url.startsWith('https://script.google.com/')) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            s.tr(
-              'সঠিক Google Apps Script Web App URL দিন (https://script.google.com/.../exec)',
-              'Please enter a valid Google Apps Script Web App URL (https://script.google.com/.../exec)',
-            ),
-          ),
-        ),
-      );
-      return;
-    }
-    await GoogleSheetsDbService.instance.setWebAppUrl(url);
-    if (!mounted) return;
-    setState(() => _showSheetsConfig = false);
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        backgroundColor: AppColors.secondaryEmeraldDark,
-        content: Text(
-          url.isNotEmpty
-              ? s.tr(
-                  'Google Sheets ডাটাবেজ সংযুক্ত হয়েছে!',
-                  'Connected to your Google Sheets database!',
-                )
-              : s.tr(
-                  'Google Sheets URL মুছে ফেলা হয়েছে।',
-                  'Cleared Google Sheets Web App URL.',
-                ),
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final locale = ref.watch(localeProvider);
     final isDark = ref.watch(highContrastDarkProvider);
     final s = AppStrings(locale);
     final primary = isDark ? AppColors.darkAccentBlue : AppColors.primaryTeal;
-    final sheetsConnected = GoogleSheetsDbService.instance.isGoogleSheetsConnected;
 
     final introSpeech = s.tr(
       'সূচনায় স্বাগতম — নারীদের স্বাস্থ্য, মানসিক প্রশান্তি ও প্রেসক্রিপশন সহায়তার বিশ্বস্ত AI সাথী। শুরু করতে লগইন করুন অথবা নতুন অ্যাকাউন্ট নিবন্ধন করুন।',
@@ -337,21 +293,9 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                         labelOverride: s.tr('🔊 শুনুন', '🔊 Listen'),
                       ),
                       SeverityBadge(
-                        label: sheetsConnected
-                            ? s.tr(
-                                'Google Sheets সংযুক্ত',
-                                'Google Sheets Live',
-                              )
-                            : s.tr(
-                                'লোকাল ডাটাবেজ সক্রিয়',
-                                'Local DB Active',
-                              ),
-                        tone: sheetsConnected
-                            ? BadgeTone.emeraldSafe
-                            : BadgeTone.clinicalTeal,
-                        icon: sheetsConnected
-                            ? Icons.cloud_done_rounded
-                            : Icons.storage_rounded,
+                        label: s.tr('সুরক্ষিত ও গোপনীয়', 'Private & Secure'),
+                        tone: BadgeTone.emeraldSafe,
+                        icon: Icons.verified_user_rounded,
                       ),
                     ],
                   ),
@@ -620,86 +564,6 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                                 ),
                         ),
                       ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 14),
-
-                // Google Sheets Backend Connector (Optional live config)
-                AccessibleCard(
-                  padding: const EdgeInsets.all(14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      InkWell(
-                        onTap: () => setState(
-                          () => _showSheetsConfig = !_showSheetsConfig,
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(Icons.table_chart_rounded, color: primary),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    s.tr(
-                                      'Google Sheets ডাটাবেজ সংযোগ',
-                                      'Google Sheets Database Connection',
-                                    ),
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .titleSmall
-                                        ?.copyWith(fontWeight: FontWeight.w800),
-                                  ),
-                                  Text(
-                                    sheetsConnected
-                                        ? s.tr(
-                                            'লাইভ সিঙ্ক চালু আছে',
-                                            'Live sync connected',
-                                          )
-                                        : s.tr(
-                                            'Apps Script Web App URL যুক্ত করতে ট্যাপ করুন',
-                                            'Tap to connect your Apps Script Web App URL',
-                                          ),
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .bodySmall,
-                                  ),
-                                ],
-                              ),
-                            ),
-                            Icon(
-                              _showSheetsConfig
-                                  ? Icons.expand_less_rounded
-                                  : Icons.expand_more_rounded,
-                            ),
-                          ],
-                        ),
-                      ),
-                      if (_showSheetsConfig) ...[
-                        const SizedBox(height: 12),
-                        TextField(
-                          controller: _sheetsUrlController,
-                          decoration: const InputDecoration(
-                            labelText: 'Apps Script Web App URL',
-                            hintText:
-                                'https://script.google.com/macros/s/.../exec',
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        SizedBox(
-                          width: double.infinity,
-                          child: OutlinedButton.icon(
-                            onPressed: _saveSheetsUrl,
-                            icon: const Icon(Icons.link_rounded),
-                            label: Text(
-                              s.tr('সংযোগ সংরক্ষণ করুন', 'Save Database URL'),
-                            ),
-                          ),
-                        ),
-                      ],
                     ],
                   ),
                 ),

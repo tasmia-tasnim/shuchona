@@ -261,21 +261,13 @@ class AiHabitSuggestionsNotifier extends StateNotifier<AiHabitSuggestionsState> 
     if (result.habits.isEmpty) {
       final code = result.errorCode ?? 'api_error';
       final (errBn, errEn) = switch (code) {
-        'missing_key' => (
-            'Groq API কী সেট করা নেই। নিচের বাটনে চাপ দিয়ে আপনার Groq API কী দিন।',
-            'Groq API key is not configured. Tap "Set API Key" below to connect your Groq API.',
-          ),
-        'invalid_key' => (
-            'Groq API কী-টি বাতিল বা মেয়াদোত্তীর্ণ (401 Invalid API Key)। নিচের বাটনে চাপ দিয়ে নতুন Groq API কী সেট করুন।',
-            'Your Groq API key was rejected or expired (401 Invalid API Key). Tap "Set API Key" below to enter a fresh Groq key.',
-          ),
         'rate_limit' => (
-            'Groq API-তে এখন অতিরিক্ত অনুরোধের চাপ রয়েছে। কয়েক সেকেন্ড পর আবার রিফ্রেশ করুন।',
-            'Groq API rate limit reached briefly. Please tap Try Again in a few seconds.',
+            'AI-তে এখন কিছুটা চাপ রয়েছে। কয়েক সেকেন্ড পর আবার রিফ্রেশ করুন।',
+            'AI is briefly busy. Please tap Try Again in a few seconds.',
           ),
         _ => (
-            'এখন AI সাজেশন তৈরি করা যায়নি। ইন্টারনেট যাচাই করে আবার চেষ্টা করুন।',
-            'Could not generate AI suggestions right now. Please check your connection and tap Try Again.',
+            'এখন AI সাজেশন তৈরি করা যায়নি। ইন্টারনেট সংযোগ যাচাই করে আবার চেষ্টা করুন।',
+            'Could not generate AI suggestions right now. Please check your internet connection and tap Try Again.',
           ),
       };
       state = state.copyWith(
