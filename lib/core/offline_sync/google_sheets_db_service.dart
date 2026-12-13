@@ -163,7 +163,7 @@ class GoogleSheetsDbService {
     try {
       // Using text/plain avoids CORS preflight OPTIONS on Flutter Web while
       // Apps Script parses JSON cleanly from e.postData.contents!
-      final response = await http
+      var response = await http
           .post(
             Uri.parse(webAppUrl),
             headers: {'Content-Type': 'text/plain;charset=utf-8'},
@@ -171,7 +171,19 @@ class GoogleSheetsDbService {
           )
           .timeout(const Duration(seconds: 20));
 
-      if (response.statusCode == 200 || response.statusCode == 302) {
+      // Google Apps Script doPost returns HTTP 302 redirecting to script.googleusercontent.com
+      if (response.statusCode == 301 ||
+          response.statusCode == 302 ||
+          response.statusCode == 303) {
+        final loc = response.headers['location'];
+        if (loc != null && loc.startsWith('http')) {
+          response = await http
+              .get(Uri.parse(loc))
+              .timeout(const Duration(seconds: 20));
+        }
+      }
+
+      if (response.statusCode == 200) {
         final text = utf8.decode(response.bodyBytes).trim();
         if (text.startsWith('{')) {
           return jsonDecode(text) as Map<String, dynamic>;
