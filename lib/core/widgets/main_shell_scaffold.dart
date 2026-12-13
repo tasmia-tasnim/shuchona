@@ -223,6 +223,17 @@ class _MainShellScaffoldState extends ConsumerState<MainShellScaffold> {
                                 initialLocation: currentIdx == 3,
                               ),
                             ),
+                            const SizedBox(height: 6),
+                            _SidebarTile(
+                              icon: Icons.person_rounded,
+                              label: s.navAccount,
+                              selected: currentIdx == 4,
+                              primary: primary,
+                              onTap: () => navigationShell.goBranch(
+                                4,
+                                initialLocation: currentIdx == 4,
+                              ),
+                            ),
                             const Padding(
                               padding: EdgeInsets.symmetric(vertical: 10),
                               child: Divider(height: 1),
@@ -333,6 +344,15 @@ class _MainShellScaffoldState extends ConsumerState<MainShellScaffold> {
                               onTap: () => navigationShell.goBranch(
                                 3,
                                 initialLocation: currentIdx == 3,
+                              ),
+                            ),
+                            _NavItem(
+                              icon: Icons.person_rounded,
+                              label: s.navAccount,
+                              selected: currentIdx == 4,
+                              onTap: () => navigationShell.goBranch(
+                                4,
+                                initialLocation: currentIdx == 4,
                               ),
                             ),
                           ],
@@ -457,16 +477,21 @@ class _NavItem extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 3),
-                  Text(
-                    label,
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      color: selected || emphasized
-                          ? colors.primary
-                          : colors.onSurfaceVariant,
-                      fontWeight: selected || emphasized
-                          ? FontWeight.w800
-                          : FontWeight.w600,
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        fontSize: 11,
+                        color: selected || emphasized
+                            ? colors.primary
+                            : colors.onSurfaceVariant,
+                        fontWeight: selected || emphasized
+                            ? FontWeight.w800
+                            : FontWeight.w600,
+                      ),
                     ),
                   ),
                 ],

@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:shuchona/core/offline_sync/app_state_providers.dart';
 import 'package:shuchona/core/tts_stt/voice_service.dart';
 import 'package:shuchona/core/widgets/main_shell_scaffold.dart';
+import 'package:shuchona/features/account/account_screen.dart';
 import 'package:shuchona/features/craving_sos/craving_sos_modal.dart';
 import 'package:shuchona/features/find_care/find_care_screen.dart';
 import 'package:shuchona/features/habit_tracker/habit_tracker_screen.dart';
@@ -223,6 +224,16 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                 path: '/wellness',
                 builder: (context, state) => const _TabBackToHomeGuard(
                   child: MentalWellnessScreen(showBackButton: false),
+                ),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/account',
+                builder: (context, state) => const _TabBackToHomeGuard(
+                  child: AccountScreen(showBackButton: false),
                 ),
               ),
             ],

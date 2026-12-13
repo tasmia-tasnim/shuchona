@@ -546,7 +546,7 @@ class _VoiceChatbotScreenState extends ConsumerState<VoiceChatbotScreen> {
                                 onPressed: () {
                                   ref
                                       .read(findCareProvider.notifier)
-                                      .toggleFreeBloodTestFilter(false);
+                                      .clearSymptomSearch();
                                   context.push('/care?tab=clinics');
                                 },
                                 icon: const Icon(

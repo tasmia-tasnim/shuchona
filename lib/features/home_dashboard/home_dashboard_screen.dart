@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shuchona/core/constants/app_constants.dart';
 import 'package:shuchona/core/localization/app_strings.dart';
+import 'package:shuchona/core/location/location_picker_sheet.dart';
 import 'package:shuchona/core/offline_sync/app_state_providers.dart';
 import 'package:shuchona/core/theme/app_colors.dart';
 import 'package:shuchona/core/tts_stt/tts_listen_button.dart';
@@ -19,11 +20,27 @@ import 'package:shuchona/features/voice_chatbot/chatbot_provider.dart';
 /// Home Dashboard Hub with dynamic user metrics, AI Chat hero,
 /// Craving/Stress SOS, Prescription Scanner, Habit Tracker, Mental Wellness,
 /// and Find Care & Reminders.
-class HomeDashboardScreen extends ConsumerWidget {
+class HomeDashboardScreen extends ConsumerStatefulWidget {
   const HomeDashboardScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<HomeDashboardScreen> createState() =>
+      _HomeDashboardScreenState();
+}
+
+class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        promptSetAddressOnLaunchIfNeeded(context, ref);
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final locale = ref.watch(localeProvider);
     final isDark = ref.watch(highContrastDarkProvider);
     final isGuest = ref.watch(shgGuestModeProvider);
@@ -42,9 +59,12 @@ class HomeDashboardScreen extends ConsumerWidget {
         ? session.fullName
         : session.displayIdentifier;
 
-    final upazilaLabel = s.isBn
-        ? (AppConstants.upazilaBanglaNames[session.upazila] ?? session.upazila)
-        : session.upazila;
+    final upazilaLabel = session.hasSetLocation
+        ? session.address
+        : (s.isBn
+              ? (AppConstants.upazilaBanglaNames[session.upazila] ??
+                    session.upazila)
+              : session.upazila);
 
     final greetingSpeech = s.tr(
       'আসসালামু আলাইকুম $displayName। সূচনা আপনার পাশে আছে। যেকোনো স্বাস্থ্য সমস্যা, মানসিক চাপ বা প্রেসক্রিপশন বুঝতে নিচের কার্ডে চাপ দিন।',
@@ -59,8 +79,78 @@ class HomeDashboardScreen extends ConsumerWidget {
     return Scaffold(
       appBar: ShuchonaAppBar(title: s.tr('সূচনা', 'SHUCHONA')),
       body: ListView(
-        padding: EdgeInsets.fromLTRB(gutter, 16, gutter, 20),
+        padding: EdgeInsets.fromLTRB(gutter, 12, gutter, 20),
         children: [
+          // FOODPANDA-STYLE ADDRESS / LOCATION BAR AT TOP OF DASHBOARD
+          AccessibleCard(
+            onTap: () => showFoodpandaLocationPicker(context, ref),
+            backgroundColor: isDark
+                ? AppColors.darkCardElevated
+                : Colors.white,
+            borderColor: session.hasSetLocation
+                ? primary.withValues(alpha: 0.35)
+                : AppColors.alertCrimson.withValues(alpha: 0.45),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: Row(
+              children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: (session.hasSetLocation
+                            ? primary
+                            : AppColors.alertCrimson)
+                        .withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Icon(
+                    Icons.location_on_rounded,
+                    color: session.hasSetLocation
+                        ? primary
+                        : AppColors.alertCrimson,
+                    size: 24,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        s.tr('আপনার বর্তমান ঠিকানা', 'Your Location'),
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          color: primary,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        session.hasSetLocation
+                            ? session.address
+                            : s.tr(
+                                'ঠিকানা সেট করা নেই · সেট করতে ট্যাপ করুন',
+                                'Address not set · Tap to set your location',
+                              ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Icon(
+                  Icons.keyboard_arrow_down_rounded,
+                  color: primary,
+                  size: 26,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+
           // HERO CTA: "SHUCHONA is here to help" / "Chat with SHUCHONA"
           Container(
             decoration: BoxDecoration(

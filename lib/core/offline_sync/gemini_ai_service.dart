@@ -57,6 +57,38 @@ class SuggestedHabitsResult {
   bool get hasError => errorCode != null;
 }
 
+class DepartmentSuggestion {
+  const DepartmentSuggestion({
+    required this.nameBn,
+    required this.nameEn,
+    required this.keywords,
+  });
+
+  final String nameBn;
+  final String nameEn;
+  final List<String> keywords;
+}
+
+class DepartmentRecommendation {
+  const DepartmentRecommendation({
+    required this.departments,
+    required this.reasonBn,
+    required this.reasonEn,
+    this.isEmergency = false,
+    this.fromLiveAi = false,
+  });
+
+  final List<DepartmentSuggestion> departments;
+  final String reasonBn;
+  final String reasonEn;
+  final bool isEmergency;
+  final bool fromLiveAi;
+
+  List<String> get allKeywords => [
+        for (final d in departments) ...d.keywords,
+      ];
+}
+
 /// Unified AI Service supporting:
 /// 1. Live Groq multi-turn conversational AI (`GROQ_API_KEY` via Hive setting,
 ///    `--dart-define`, or gitignored `assets/config/api_keys.json`)
@@ -804,13 +836,292 @@ class GeminiAiService {
       );
     }
 
-    // Default helpful response
+    // Default helpful response when live AI API is temporarily offline / unreachable
     return (
       text: locale.isBangla
-          ? 'সূচনা আপনার কথা শুনেছে। আমি আপনাকে নারী স্বাস্থ্য (মাসিক, পিসিওএস, স্তন সচেতনতা), হাতে লেখা প্রেসক্রিপশন পড়া ও ওষুধের দাম যাচাই, সুস্থ অভ্যাস গড়া এবং জরুরি রক্ত ও ক্লিনিক খুঁজে পেতে সাহায্য করতে পারি।\n\n• আপনার নির্দিষ্ট কোনো লক্ষণ থাকলে সহজ বাংলায় বলুন বা লিখুন।\n• জরুরি কোনো সমস্যায় দেরি না করে ১৬২৬৩ নম্বরে কল করুন অথবা নিকটস্থ উপজেলা স্বাস্থ্য কমপ্লেক্সে যোগাযোগ করুন।'
-          : 'SHUCHONA hears you clearly. I can help guide you on women’s health (cycles, PCOS, breast awareness), decoding handwritten prescriptions with PrescribeSafe BD, building healthy habits, emotional support, and finding nearby Upazila clinics or blood donors.\n\n• Share your specific symptoms in simple Bangla or English.\n• For any urgent medical concern, call 16263 or visit your nearest Upazila Health Complex.',
-      sourceBadgeBn: 'সূচনা অফলাইন স্বাস্থ্য সহায়ক • WHO/DGHS',
-      sourceBadgeEn: 'SHUCHONA Offline Clinical RAG • WHO/DGHS',
+          ? 'এই মুহূর্তে সূচনার লাইভ AI সংযোগ পাওয়া যাচ্ছে না (অনুগ্রহ করে ইন্টারনেট বা অ্যাকাউন্ট থেকে Groq API কী যাচাই করুন)।\n\n• এখানে আপনি নির্দ্বিধায় যেকোনো শারীরিক স্বাস্থ্য সমস্যা, লক্ষণ, মানসিক চাপ, দৈনন্দিন জীবনের দুশ্চিন্তা নিয়ে কথা বলতে পারেন এবং বন্ধুর মতো পরামর্শ নিতে পারেন।\n• লক্ষণ জানালে সূচনা একটি সম্ভাব্য AI বিশ্লেষণ/ধারণা দিতে পারে — তবে মনে রাখবেন এটি শুধুমাত্র একটি AI ডায়াগনোসিস, কোনো আসল ডাক্তারি ডায়াগনোসিস নয়।\n• সূচনা কোনো হোমওয়ার্ক, কোডিং, প্রজেক্ট বা ইমেইল লিখে দেয় না — এটি কেবল আপনার স্বাস্থ্য, মানসিক শান্তি ও ব্যক্তিগত পরামর্শের সাথী।\n• জরুরি স্বাস্থ্য সমস্যায় ১৬২৬৩-এ কল করুন অথবা নিকটস্থ হাসপাতালে যোগাযোগ করুন।'
+          : 'SHUCHONA’s live AI is temporarily unavailable right now (please check your internet connection or Groq API key in Account).\n\n• Here you can talk openly about any health problems, symptoms, mental stress, or daily life concerns and get caring, friend-like advice.\n• When you share symptoms, SHUCHONA can offer a possible AI assessment — always remember this is only an AI diagnosis, not a real medical diagnosis.\n• SHUCHONA does not do homework, coding, projects, or write emails for you — it is strictly here to listen, advise, and support your health and wellbeing.\n• For any urgent medical issue, please call 16263 or visit a nearby hospital.',
+      sourceBadgeBn: 'সূচনা অফলাইন সহায়ক • স্বাস্থ্য ও পরামর্শ',
+      sourceBadgeEn: 'SHUCHONA Offline Companion • Health & Advice',
+    );
+  }
+
+  /// Recommends hospital departments for a user's disease or symptom search query
+  /// using Groq AI, with a reliable bilingual clinical fallback when offline.
+  Future<DepartmentRecommendation> suggestDepartmentsForQuery({
+    required String query,
+    required bool isOnline,
+  }) async {
+    final trimmed = query.trim();
+    if (trimmed.isEmpty) {
+      return _offlineDepartmentFallback('');
+    }
+
+    await loadLocalApiKeys();
+    if (hasGroqApiKey && isOnline) {
+      final uri = Uri.parse(AppConstants.groqChatEndpoint);
+      for (final modelId in AppConstants.groqChatModels) {
+        try {
+          final payload = <String, dynamic>{
+            'model': modelId,
+            'temperature': 0.25,
+            'max_completion_tokens': 800,
+            'messages': [
+              {
+                'role': 'system',
+                'content': ClinicalPrompts.departmentRecommendationPrompt,
+              },
+              {
+                'role': 'user',
+                'content': 'Disease / Symptoms: $trimmed',
+              },
+            ],
+          };
+          if (modelId.startsWith('openai/gpt-oss')) {
+            payload['reasoning_effort'] = 'low';
+          }
+          final response = await http
+              .post(
+                uri,
+                headers: {
+                  'Authorization': 'Bearer $_effectiveGroqKey',
+                  'Content-Type': 'application/json; charset=utf-8',
+                },
+                body: utf8.encode(jsonEncode(payload)),
+              )
+              .timeout(const Duration(seconds: 20));
+          if (response.statusCode == 200) {
+            final decoded = jsonDecode(utf8.decode(response.bodyBytes))
+                as Map<String, dynamic>;
+            final choices = decoded['choices'] as List<dynamic>?;
+            if (choices != null && choices.isNotEmpty) {
+              final msg = (choices.first as Map<String, dynamic>)['message']
+                  as Map<String, dynamic>?;
+              final raw = (msg?['content'] as String? ?? '').trim();
+              final parsed = parseDepartmentRecommendationJson(raw);
+              if (parsed != null && parsed.departments.isNotEmpty) {
+                return parsed;
+              }
+            }
+          } else if (response.statusCode == 401 || response.statusCode == 403) {
+            break;
+          }
+        } catch (e) {
+          debugPrint('SHUCHONA Department AI ($modelId) error: $e');
+        }
+      }
+    }
+
+    return _offlineDepartmentFallback(trimmed);
+  }
+
+  DepartmentRecommendation? parseDepartmentRecommendationJson(String rawText) {
+    final cleaned = rawText.replaceAll(
+      RegExp(r'<think>[\s\S]*?</think>', caseSensitive: false),
+      '',
+    );
+    final start = cleaned.indexOf('{');
+    final end = cleaned.lastIndexOf('}');
+    if (start == -1 || end <= start) return null;
+
+    try {
+      final map =
+          jsonDecode(cleaned.substring(start, end + 1)) as Map<String, dynamic>;
+      final rawDeps = map['departments'] as List<dynamic>? ?? const [];
+      final deps = <DepartmentSuggestion>[];
+      for (final d in rawDeps) {
+        if (d is! Map<String, dynamic>) continue;
+        final nameEn = _cleanAiText(d['nameEn'] as String? ?? '');
+        final nameBn = _cleanAiText(d['nameBn'] as String? ?? '');
+        if (nameEn.isEmpty && nameBn.isEmpty) continue;
+        final kws = (d['keywords'] as List<dynamic>? ?? const [])
+            .map((e) => e.toString().trim().toLowerCase())
+            .where((e) => e.isNotEmpty)
+            .toList();
+        deps.add(
+          DepartmentSuggestion(
+            nameBn: nameBn.isNotEmpty ? nameBn : nameEn,
+            nameEn: nameEn.isNotEmpty ? nameEn : nameBn,
+            keywords: kws.isNotEmpty ? kws : [nameEn.toLowerCase()],
+          ),
+        );
+      }
+      if (deps.isEmpty) return null;
+      return DepartmentRecommendation(
+        departments: deps,
+        reasonBn: _cleanAiText(map['reasonBn'] as String? ?? ''),
+        reasonEn: _cleanAiText(map['reasonEn'] as String? ?? ''),
+        isEmergency: map['isEmergency'] == true,
+        fromLiveAi: true,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  DepartmentRecommendation _offlineDepartmentFallback(String query) {
+    final q = query.toLowerCase();
+    if (q.contains('chest') ||
+        q.contains('heart') ||
+        q.contains('বুকে') ||
+        q.contains('হার্ট') ||
+        q.contains('শ্বাসকষ্ট') ||
+        q.contains('breath')) {
+      return const DepartmentRecommendation(
+        departments: [
+          DepartmentSuggestion(
+            nameBn: 'জরুরি বিভাগ',
+            nameEn: 'Emergency',
+            keywords: ['emergency', 'hospital', 'medical college'],
+          ),
+          DepartmentSuggestion(
+            nameBn: 'হৃদরোগ বিভাগ (কার্ডিওলজি)',
+            nameEn: 'Cardiology',
+            keywords: ['cardiology', 'heart', 'cardiac', 'national heart'],
+          ),
+        ],
+        reasonBn:
+            'বুকে ব্যথা বা শ্বাসকষ্টের জন্য জরুরি বিভাগ বা কার্ডিওলজি বিভাগে দ্রুত দেখানো প্রয়োজন। এটি AI নির্দেশনা মাত্র, ডাক্তারি নির্ণয় নয়।',
+        reasonEn:
+            'Chest pain or breathing difficulty should be checked promptly in Emergency or Cardiology. This is AI guidance only, not a medical diagnosis.',
+        isEmergency: true,
+      );
+    }
+    if (q.contains('period') ||
+        q.contains('pcos') ||
+        q.contains('pregnan') ||
+        q.contains('মাসিক') ||
+        q.contains('গর্ভ') ||
+        q.contains('প্রসূতি') ||
+        q.contains('গাইনি')) {
+      return const DepartmentRecommendation(
+        departments: [
+          DepartmentSuggestion(
+            nameBn: 'গাইনি ও প্রসূতি বিভাগ',
+            nameEn: 'Gynecology & Obstetrics',
+            keywords: [
+              'gynecology',
+              'gynaecology',
+              'obstetrics',
+              'maternity',
+              'women',
+              'mother',
+              'mcwc',
+            ],
+          ),
+        ],
+        reasonBn:
+            'মাসিক, গর্ভকালীন বা নারী স্বাস্থ্য সমস্যার জন্য গাইনি ও প্রসূতি বিভাগের চিকিৎসক দেখানো সবচেয়ে উপযুক্ত। এটি AI নির্দেশনা মাত্র।',
+        reasonEn:
+            'Gynecology & Obstetrics specialists best evaluate cycle, PCOS, and maternal concerns. This is AI guidance only, not a medical diagnosis.',
+      );
+    }
+    if (q.contains('eye') || q.contains('চোখ') || q.contains('vision')) {
+      return const DepartmentRecommendation(
+        departments: [
+          DepartmentSuggestion(
+            nameBn: 'চক্ষু বিভাগ (অপথ্যালমোলজি)',
+            nameEn: 'Ophthalmology (Eye)',
+            keywords: ['eye', 'ophthalmology', 'vision', 'chokkhu', 'ispahani'],
+          ),
+        ],
+        reasonBn:
+            'চোখের সমস্যার জন্য চক্ষু বিশেষজ্ঞ বা চক্ষু হাসপাতালে দেখান। এটি AI নির্দেশনা মাত্র।',
+        reasonEn:
+            'An Ophthalmology / Eye clinic or hospital is recommended for eye symptoms. This is AI guidance only.',
+      );
+    }
+    if (q.contains('skin') ||
+        q.contains('acne') ||
+        q.contains('hair') ||
+        q.contains('rash') ||
+        q.contains('চুল') ||
+        q.contains('ত্বক') ||
+        q.contains('চুলকানি')) {
+      return const DepartmentRecommendation(
+        departments: [
+          DepartmentSuggestion(
+            nameBn: 'চর্ম ও যৌন রোগ বিভাগ (ডার্মাটোলজি)',
+            nameEn: 'Dermatology (Skin & Hair)',
+            keywords: ['dermatology', 'skin', 'hair', 'general', 'hospital'],
+          ),
+        ],
+        reasonBn:
+            'ত্বক বা চুলের সমস্যার জন্য চর্মরোগ বিশেষজ্ঞ (ডার্মাটোলজি) বিভাগ উপযুক্ত। এটি AI নির্দেশনা মাত্র।',
+        reasonEn:
+            'Dermatology specialists evaluate skin rashes, acne, and hair fall. This is AI guidance only.',
+      );
+    }
+    if (q.contains('tooth') ||
+        q.contains('dental') ||
+        q.contains('দাঁত') ||
+        q.contains('মাড়ি')) {
+      return const DepartmentRecommendation(
+        departments: [
+          DepartmentSuggestion(
+            nameBn: 'দন্ত বিভাগ (ডেন্টাল)',
+            nameEn: 'Dental',
+            keywords: ['dental', 'dentist', 'tooth', 'oral'],
+          ),
+        ],
+        reasonBn:
+            'দাঁত বা মাড়ির ব্যথার জন্য ডেন্টাল ক্লিনিক বা দন্ত বিভাগে দেখান। এটি AI নির্দেশনা মাত্র।',
+        reasonEn:
+            'A Dental clinic or hospital Dental department is best for tooth or gum pain. This is AI guidance only.',
+      );
+    }
+    if (q.contains('bone') ||
+        q.contains('joint') ||
+        q.contains('fracture') ||
+        q.contains('হাড়') ||
+        q.contains('কোমর') ||
+        q.contains('হাঁটু')) {
+      return const DepartmentRecommendation(
+        departments: [
+          DepartmentSuggestion(
+            nameBn: 'অর্থোপেডিক্স (হাড় ও জয়েন্ট)',
+            nameEn: 'Orthopedics',
+            keywords: ['orthopedic', 'orthopaedic', 'trauma', 'bone', 'hospital'],
+          ),
+        ],
+        reasonBn:
+            'হাড়, জয়েন্ট বা কোমর ব্যথার জন্য অর্থোপেডিক্স বিভাগ উপযুক্ত। এটি AI নির্দেশনা মাত্র।',
+        reasonEn:
+            'Orthopedics specialists treat bone, joint, and back/knee pain. This is AI guidance only.',
+      );
+    }
+    if (q.contains('stress') ||
+        q.contains('depress') ||
+        q.contains('anxiety') ||
+        q.contains('মন') ||
+        q.contains('মানসিক') ||
+        q.contains('দুশ্চিন্তা')) {
+      return const DepartmentRecommendation(
+        departments: [
+          DepartmentSuggestion(
+            nameBn: 'মানসিক স্বাস্থ্য ও সাইকিয়াট্রি',
+            nameEn: 'Psychiatry & Mental Health',
+            keywords: ['psychiatry', 'mental', 'psychology', 'hospital'],
+          ),
+        ],
+        reasonBn:
+            'মানসিক চাপ বা বিষণ্ণতার জন্য সাইকিয়াট্রি বা মানসিক স্বাস্থ্য বিশেষজ্ঞের পরামর্শ নিন। এটি AI নির্দেশনা মাত্র।',
+        reasonEn:
+            'Psychiatry & Mental Health professionals provide supportive care for stress and anxiety. This is AI guidance only.',
+      );
+    }
+    return const DepartmentRecommendation(
+      departments: [
+        DepartmentSuggestion(
+          nameBn: 'মেডিসিন ও সাধারণ চিকিৎসা বিভাগ',
+          nameEn: 'Internal Medicine / General OPD',
+          keywords: ['medicine', 'general', 'hospital', 'clinic', 'health complex'],
+        ),
+      ],
+      reasonBn:
+          'সাধারণ লক্ষণের প্রাথমিক মূল্যায়নের জন্য মেডিসিন বা সাধারণ বহির্বিভাগে (OPD) ডাক্তার দেখান। এটি AI নির্দেশনা মাত্র, ডাক্তারি নির্ণয় নয়।',
+      reasonEn:
+          'Internal Medicine / General OPD is the best starting department for general symptoms. This is AI guidance only, not a medical diagnosis.',
     );
   }
 }

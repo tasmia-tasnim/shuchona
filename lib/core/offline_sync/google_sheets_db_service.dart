@@ -13,6 +13,9 @@ class AuthAccountRecord {
     required this.fullName,
     required this.identifier,
     required this.upazila,
+    this.address = '',
+    this.latitude = 0.0,
+    this.longitude = 0.0,
     this.cumulativeBdtSaved = 0,
     this.prescriptionsScannedCount = 0,
   });
@@ -21,8 +24,14 @@ class AuthAccountRecord {
   final String fullName;
   final String identifier;
   final String upazila;
+  final String address;
+  final double latitude;
+  final double longitude;
   final double cumulativeBdtSaved;
   final int prescriptionsScannedCount;
+
+  bool get hasLocation =>
+      address.trim().isNotEmpty || (latitude != 0.0 && longitude != 0.0);
 
   factory AuthAccountRecord.fromMap(Map<dynamic, dynamic> m) {
     return AuthAccountRecord(
@@ -30,6 +39,9 @@ class AuthAccountRecord {
       fullName: (m['fullName'] as String? ?? '').trim(),
       identifier: (m['identifier'] as String? ?? '').trim(),
       upazila: (m['upazila'] as String? ?? 'Savar, Dhaka').trim(),
+      address: (m['address'] as String? ?? '').trim(),
+      latitude: (m['latitude'] as num? ?? 0).toDouble(),
+      longitude: (m['longitude'] as num? ?? 0).toDouble(),
       cumulativeBdtSaved: (m['cumulativeBdtSaved'] as num? ?? 0).toDouble(),
       prescriptionsScannedCount:
           (m['prescriptionsScannedCount'] as num? ?? 0).toInt(),
@@ -41,6 +53,9 @@ class AuthAccountRecord {
         'fullName': fullName,
         'identifier': identifier,
         'upazila': upazila,
+        'address': address,
+        'latitude': latitude,
+        'longitude': longitude,
         'cumulativeBdtSaved': cumulativeBdtSaved,
         'prescriptionsScannedCount': prescriptionsScannedCount,
       };
@@ -56,6 +71,7 @@ class AuthResult {
     this.remoteHabits,
     this.remoteMoods,
     this.remoteReminders,
+    this.remoteChats,
   });
 
   final bool success;
@@ -66,6 +82,7 @@ class AuthResult {
   final List<dynamic>? remoteHabits;
   final List<dynamic>? remoteMoods;
   final List<dynamic>? remoteReminders;
+  final List<dynamic>? remoteChats;
 }
 
 /// Real dynamic backend service connecting SHUCHONA to the user's Google Sheet
@@ -306,6 +323,7 @@ class GoogleSheetsDbService {
             remoteHabits: remote['habits'] as List<dynamic>?,
             remoteMoods: remote['moods'] as List<dynamic>?,
             remoteReminders: remote['reminders'] as List<dynamic>?,
+            remoteChats: remote['chats'] as List<dynamic>?,
           );
         }
         final code = remote['code'] as String? ?? '';
@@ -425,5 +443,91 @@ class GoogleSheetsDbService {
       'userId': userId,
       'upazila': upazila,
     });
+  }
+
+  Future<void> updateUserLocation({
+    required String userId,
+    required String address,
+    required double latitude,
+    required double longitude,
+    String? upazila,
+  }) async {
+    // Also update local registered user record so re-login preserves location offline
+    final localUsers = _readLocalUsersMap();
+    for (final entry in localUsers.entries) {
+      if (entry.value is Map && (entry.value as Map)['userId'] == userId) {
+        final updated = Map<String, dynamic>.from(entry.value as Map);
+        updated['address'] = address;
+        updated['latitude'] = latitude;
+        updated['longitude'] = longitude;
+        if (upazila != null && upazila.isNotEmpty) {
+          updated['upazila'] = upazila;
+        }
+        localUsers[entry.key] = updated;
+        await HiveStorageService.instance.write(
+          AppConstants.boxUsers,
+          'registered_users',
+          localUsers,
+        );
+        break;
+      }
+    }
+
+    if (userId.isEmpty || !isGoogleSheetsConnected) return;
+    await _postToSheets({
+      'action': 'update_profile',
+      'userId': userId,
+      'address': address,
+      'latitude': latitude,
+      'longitude': longitude,
+      if (upazila != null && upazila.isNotEmpty) 'upazila': upazila,
+    });
+  }
+
+  /// Pushes the entire user profile (including address/coords), habits, moods,
+  /// and reminders to Google Sheets in a single call.
+  Future<bool> syncAllUserData({
+    required String userId,
+    required String fullName,
+    required String identifier,
+    required String upazila,
+    required String address,
+    required double latitude,
+    required double longitude,
+    required double cumulativeBdtSaved,
+    required int prescriptionsScannedCount,
+    required List<Map<String, dynamic>> habits,
+    required List<Map<String, dynamic>> moods,
+    required List<Map<String, dynamic>> reminders,
+  }) async {
+    await loadConfig();
+    if (userId.isEmpty || !isGoogleSheetsConnected) return false;
+
+    String passwordHash = '';
+    final localUsers = _readLocalUsersMap();
+    final found = localUsers[_normalizeIdentifier(identifier)];
+    if (found is Map) {
+      passwordHash = (found['passwordHash'] as String? ?? '');
+    }
+
+    final res = await _postToSheets({
+      'action': 'sync_all',
+      'userId': userId,
+      'user': {
+        'fullName': fullName,
+        'identifier': _normalizeIdentifier(identifier),
+        'passwordHash': passwordHash,
+        'upazila': upazila,
+        'address': address,
+        'latitude': latitude,
+        'longitude': longitude,
+        'cumulativeBdtSaved': cumulativeBdtSaved,
+        'prescriptionsScannedCount': prescriptionsScannedCount,
+      },
+      'habits': habits,
+      'moods': moods,
+      'reminders': reminders,
+    });
+    return res != null && res['ok'] == true;
   }
 }

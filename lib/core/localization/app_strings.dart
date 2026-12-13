@@ -49,6 +49,7 @@ class AppStrings {
   String get navChat => tr('চ্যাট', 'Chat');
   String get navHabits => tr('অভ্যাস', 'Habits');
   String get navWellness => tr('মানসিক', 'Wellness');
+  String get navAccount => tr('অ্যাকাউন্ট', 'Account');
   String get navCare => tr('হাসপাতাল', 'Find Care');
 
   // Craving & Crisis SOS

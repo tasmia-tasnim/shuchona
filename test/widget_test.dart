@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shuchona/app.dart';
 import 'package:shuchona/core/localization/app_locale.dart';
+import 'package:shuchona/core/location/osm_service.dart';
 import 'package:shuchona/core/offline_sync/app_state_providers.dart';
 import 'package:shuchona/core/offline_sync/gemini_ai_service.dart';
 import 'package:shuchona/core/seed_data/dgda_dims_drug_dataset.dart';
@@ -344,10 +345,72 @@ void main() {
 
       await container.read(userSessionProvider.notifier).signOutToOnboarding();
     });
+
+    test('OsmService parses hospitals, computes foot & car ETA, and AI dept matcher works', () async {
+      final parsed = OsmService.instance.parseNominatimFacilities(
+        [
+          {
+            'place_id': 101,
+            'name': 'Square Hospital',
+            'display_name': 'Square Hospital, Panthapath, Dhanmondi, Dhaka',
+            'lat': '23.7528',
+            'lon': '90.3816',
+            'type': 'hospital',
+            'extratags': {
+              'healthcare:speciality': 'cardiology;gynecology',
+              'emergency': 'yes',
+            },
+          },
+        ],
+        originLat: 23.7461,
+        originLng: 90.3742,
+      );
+      expect(parsed.length, equals(1));
+      expect(parsed.first.isHospital, isTrue);
+      expect(parsed.first.specialities, contains('cardiology'));
+
+      final carMin = OsmService.estimateMinutes(2.0, TravelMode.car);
+      final footMin = OsmService.estimateMinutes(2.0, TravelMode.foot);
+      expect(footMin, greaterThan(carMin));
+
+      final dept = await GeminiAiService.instance.suggestDepartmentsForQuery(
+        query: 'chest pain',
+        isOnline: false,
+      );
+      expect(dept.isEmergency, isTrue);
+      expect(
+        dept.departments.any((d) => d.nameEn.toLowerCase().contains('cardiology')),
+        isTrue,
+      );
+    });
+
+    test('UserSessionNotifier persists user address & coordinates cleanly', () async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      await container.read(userSessionProvider.notifier).register(
+            fullName: 'Location Tester',
+            identifier: 'loc.test@example.com',
+            password: 'password123',
+            upazila: 'Savar, Dhaka',
+          );
+      expect(container.read(userSessionProvider).hasSetLocation, isFalse);
+
+      await container.read(userSessionProvider.notifier).updateLocation(
+            address: 'Road 4, Dhanmondi, Dhaka',
+            latitude: 23.7461,
+            longitude: 90.3742,
+          );
+      final updated = container.read(userSessionProvider);
+      expect(updated.hasSetLocation, isTrue);
+      expect(updated.address, equals('Road 4, Dhanmondi, Dhaka'));
+
+      await container.read(userSessionProvider.notifier).signOutToOnboarding();
+    });
   });
 
   testWidgets(
-      'SHUCHONA starts on real Login/Register screen and Home omits removed features',
+      'SHUCHONA prompts for address when unset, shows Account tab, and omits removed features',
       (WidgetTester tester) async {
     final container = ProviderContainer();
     addTearDown(container.dispose);
@@ -364,7 +427,7 @@ void main() {
     expect(find.text('লগইন'), findsOneWidget);
     expect(find.text('নতুন নিবন্ধন'), findsOneWidget);
 
-    // Register programmatically and verify Home Dashboard content
+    // Register programmatically -> lands on Home and prompts to set address
     await container.read(userSessionProvider.notifier).register(
           fullName: 'Tasmia',
           identifier: 'tasmia.ui@example.com',
@@ -373,8 +436,15 @@ void main() {
         );
     await tester.pumpAndSettle();
 
+    // Startup "Set your address?" prompt appears when address is not set
+    expect(find.text('আপনার ঠিকানা সেট করতে চান?'), findsOneWidget);
+    await tester.tap(find.text('পরে করবো'));
+    await tester.pumpAndSettle();
+
     expect(find.text('সূচনা আপনার পাশে আছে'), findsOneWidget);
     expect(find.text('সূচনার সাথে চ্যাট করুন'), findsOneWidget);
+    // Account tab is visible in navigation
+    expect(find.text('অ্যাকাউন্ট'), findsOneWidget);
 
     // Removed features must NOT appear anywhere
     expect(find.text('নারী স্বাস্থ্য গাইড'), findsNothing);

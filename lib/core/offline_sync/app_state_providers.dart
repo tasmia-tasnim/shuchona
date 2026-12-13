@@ -201,6 +201,9 @@ class UserSessionState {
     required this.upazila,
     required this.cumulativeBdtSaved,
     required this.prescriptionsScannedCount,
+    this.address = '',
+    this.latitude = 0.0,
+    this.longitude = 0.0,
     this.syncedWithSheets = false,
   });
 
@@ -212,9 +215,14 @@ class UserSessionState {
   final String upazila;
   final double cumulativeBdtSaved;
   final int prescriptionsScannedCount;
+  final String address;
+  final double latitude;
+  final double longitude;
   final bool syncedWithSheets;
 
   bool get isOnboardingComplete => isAuthenticated && hasGivenInformedConsent;
+  bool get hasSetLocation =>
+      address.trim().isNotEmpty && (latitude != 0.0 || longitude != 0.0);
 
   UserSessionState copyWith({
     bool? isAuthenticated,
@@ -225,6 +233,9 @@ class UserSessionState {
     String? upazila,
     double? cumulativeBdtSaved,
     int? prescriptionsScannedCount,
+    String? address,
+    double? latitude,
+    double? longitude,
     bool? syncedWithSheets,
   }) {
     return UserSessionState(
@@ -238,6 +249,9 @@ class UserSessionState {
       cumulativeBdtSaved: cumulativeBdtSaved ?? this.cumulativeBdtSaved,
       prescriptionsScannedCount:
           prescriptionsScannedCount ?? this.prescriptionsScannedCount,
+      address: address ?? this.address,
+      latitude: latitude ?? this.latitude,
+      longitude: longitude ?? this.longitude,
       syncedWithSheets: syncedWithSheets ?? this.syncedWithSheets,
     );
   }
@@ -281,6 +295,11 @@ class UserSessionNotifier extends StateNotifier<UserSessionState> {
       prescriptionsScannedCount:
           (s.read<num>(AppConstants.boxProfile, 'rx_count_$userId') ?? 0)
               .toInt(),
+      address: s.read<String>(AppConstants.boxProfile, 'address_$userId') ?? '',
+      latitude:
+          (s.read<num>(AppConstants.boxProfile, 'lat_$userId') ?? 0).toDouble(),
+      longitude:
+          (s.read<num>(AppConstants.boxProfile, 'lng_$userId') ?? 0).toDouble(),
       syncedWithSheets:
           s.read<bool>(AppConstants.boxProfile, 'synced_sheets') ?? false,
     );
@@ -309,6 +328,7 @@ class UserSessionNotifier extends StateNotifier<UserSessionState> {
       remoteHabits: res.remoteHabits,
       remoteMoods: res.remoteMoods,
       remoteReminders: res.remoteReminders,
+      remoteChats: res.remoteChats,
     );
     return res;
   }
@@ -332,6 +352,7 @@ class UserSessionNotifier extends StateNotifier<UserSessionState> {
       remoteHabits: res.remoteHabits,
       remoteMoods: res.remoteMoods,
       remoteReminders: res.remoteReminders,
+      remoteChats: res.remoteChats,
     );
     return res;
   }
@@ -342,6 +363,7 @@ class UserSessionNotifier extends StateNotifier<UserSessionState> {
     List<dynamic>? remoteHabits,
     List<dynamic>? remoteMoods,
     List<dynamic>? remoteReminders,
+    List<dynamic>? remoteChats,
   }) async {
     final s = HiveStorageService.instance;
 
@@ -367,6 +389,13 @@ class UserSessionNotifier extends StateNotifier<UserSessionState> {
         remoteReminders,
       );
     }
+    if (remoteChats != null && remoteChats.isNotEmpty) {
+      await s.write(
+        AppConstants.boxChats,
+        'chats_${user.userId}',
+        remoteChats,
+      );
+    }
 
     final savedBdt = syncedWithSheets
         ? user.cumulativeBdtSaved
@@ -379,12 +408,28 @@ class UserSessionNotifier extends StateNotifier<UserSessionState> {
                 user.prescriptionsScannedCount)
             .toInt();
 
+    final resolvedAddress = user.address.isNotEmpty
+        ? user.address
+        : (s.read<String>(AppConstants.boxProfile, 'address_${user.userId}') ??
+            '');
+    final resolvedLat = user.latitude != 0.0
+        ? user.latitude
+        : (s.read<num>(AppConstants.boxProfile, 'lat_${user.userId}') ?? 0)
+            .toDouble();
+    final resolvedLng = user.longitude != 0.0
+        ? user.longitude
+        : (s.read<num>(AppConstants.boxProfile, 'lng_${user.userId}') ?? 0)
+            .toDouble();
+
     await s.write(AppConstants.boxProfile, 'is_auth', true);
     await s.write(AppConstants.boxProfile, 'has_consent', true);
     await s.write(AppConstants.boxProfile, 'user_id', user.userId);
     await s.write(AppConstants.boxProfile, 'full_name', user.fullName);
     await s.write(AppConstants.boxProfile, 'identifier', user.identifier);
     await s.write(AppConstants.boxProfile, 'upazila', user.upazila);
+    await s.write(AppConstants.boxProfile, 'address_${user.userId}', resolvedAddress);
+    await s.write(AppConstants.boxProfile, 'lat_${user.userId}', resolvedLat);
+    await s.write(AppConstants.boxProfile, 'lng_${user.userId}', resolvedLng);
     await s.write(AppConstants.boxProfile, 'synced_sheets', syncedWithSheets);
     await s.write(
       AppConstants.boxProfile,
@@ -404,10 +449,43 @@ class UserSessionNotifier extends StateNotifier<UserSessionState> {
       fullName: user.fullName,
       displayIdentifier: user.identifier,
       upazila: user.upazila,
+      address: resolvedAddress,
+      latitude: resolvedLat,
+      longitude: resolvedLng,
       cumulativeBdtSaved: savedBdt,
       prescriptionsScannedCount: savedRx,
       syncedWithSheets: syncedWithSheets,
     );
+  }
+
+  Future<void> updateLocation({
+    required String address,
+    required double latitude,
+    required double longitude,
+    String? upazila,
+  }) async {
+    final nextUpazila =
+        (upazila != null && upazila.trim().isNotEmpty) ? upazila.trim() : state.upazila;
+    state = state.copyWith(
+      address: address.trim(),
+      latitude: latitude,
+      longitude: longitude,
+      upazila: nextUpazila,
+    );
+    if (state.userId.isNotEmpty) {
+      final s = HiveStorageService.instance;
+      await s.write(AppConstants.boxProfile, 'address_${state.userId}', address.trim());
+      await s.write(AppConstants.boxProfile, 'lat_${state.userId}', latitude);
+      await s.write(AppConstants.boxProfile, 'lng_${state.userId}', longitude);
+      await s.write(AppConstants.boxProfile, 'upazila', nextUpazila);
+      await GoogleSheetsDbService.instance.updateUserLocation(
+        userId: state.userId,
+        address: address.trim(),
+        latitude: latitude,
+        longitude: longitude,
+        upazila: nextUpazila,
+      );
+    }
   }
 
   Future<void> updateUpazila(String upazila) async {
@@ -459,6 +537,10 @@ final userSessionProvider =
     StateNotifierProvider<UserSessionNotifier, UserSessionState>((ref) {
   return UserSessionNotifier();
 });
+
+/// Tracks whether the startup "Set your address?" prompt has already been shown
+/// in the current app session so we don't nag repeatedly.
+final locationPromptShownProvider = StateProvider<bool>((ref) => false);
 
 /// Dynamic per-user Smart Voice Reminders Provider (starts empty — zero dummy reminders!).
 class RemindersNotifier extends StateNotifier<List<ScheduledVoiceReminder>> {

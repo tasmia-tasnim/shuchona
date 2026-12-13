@@ -70,6 +70,7 @@ function doPost(e) {
     if (action === 'save_prescription') return handleSavePrescription_(body);
     if (action === 'save_chat') return handleSaveChat_(body);
     if (action === 'update_profile') return handleUpdateProfile_(body);
+    if (action === 'sync_all') return handleSyncAll_(body);
 
     return jsonOut_({ ok: false, error: 'Unknown action: ' + action });
   } catch (err) {
@@ -80,7 +81,7 @@ function doPost(e) {
 }
 
 function usersSheet_() {
-  return getOrCreateSheet_('users', [
+  const sheet = getOrCreateSheet_('users', [
     'userId',
     'fullName',
     'identifier',
@@ -89,7 +90,16 @@ function usersSheet_() {
     'cumulativeBdtSaved',
     'prescriptionsScannedCount',
     'createdAt',
+    'address',
+    'latitude',
+    'longitude',
+    'lastLoginAt',
   ]);
+  // Upgrade existing 8-column header cleanly if needed
+  if (sheet.getLastColumn() < 12) {
+    sheet.getRange(1, 9, 1, 4).setValues([['address', 'latitude', 'longitude', 'lastLoginAt']]);
+  }
+  return sheet;
 }
 
 function habitsSheet_() {
@@ -174,11 +184,33 @@ function upsertJsonForUser_(sheet, userId, jsonString) {
   sheet.appendRow([userId, jsonString, now]);
 }
 
+function readChatsForUser_(sheet, userId) {
+  const rows = sheet.getDataRange().getValues();
+  const out = [];
+  for (let i = 1; i < rows.length; i++) {
+    if (String(rows[i][1] || '') === String(userId)) {
+      const ts = String(rows[i][4] || new Date().toISOString());
+      const userMsg = String(rows[i][2] || '').trim();
+      const aiReply = String(rows[i][3] || '').trim();
+      if (userMsg) {
+        out.push({ id: String(rows[i][0]) + '_u', isUser: true, text: userMsg, timestamp: ts });
+      }
+      if (aiReply) {
+        out.push({ id: String(rows[i][0]) + '_a', isUser: false, text: aiReply, timestamp: ts });
+      }
+    }
+  }
+  return out.slice(-40);
+}
+
 function handleRegister_(body) {
   const fullName = String(body.fullName || '').trim();
   const identifier = String(body.identifier || '').trim().toLowerCase();
   const passwordHash = String(body.passwordHash || '').trim();
   const upazila = String(body.upazila || 'Savar, Dhaka').trim();
+  const address = String(body.address || '').trim();
+  const latitude = Number(body.latitude || 0);
+  const longitude = Number(body.longitude || 0);
 
   if (!fullName || !identifier || !passwordHash) {
     return jsonOut_({ ok: false, error: 'Missing required registration fields.' });
@@ -196,7 +228,20 @@ function handleRegister_(body) {
 
   const userId = String(body.userId || ('usr_' + Date.now()));
   const createdAt = new Date().toISOString();
-  sheet.appendRow([userId, fullName, identifier, passwordHash, upazila, 0, 0, createdAt]);
+  sheet.appendRow([
+    userId,
+    fullName,
+    identifier,
+    passwordHash,
+    upazila,
+    0,
+    0,
+    createdAt,
+    address,
+    latitude,
+    longitude,
+    createdAt,
+  ]);
 
   return jsonOut_({
     ok: true,
@@ -205,12 +250,16 @@ function handleRegister_(body) {
       fullName: fullName,
       identifier: identifier,
       upazila: upazila,
+      address: address,
+      latitude: latitude,
+      longitude: longitude,
       cumulativeBdtSaved: 0,
       prescriptionsScannedCount: 0,
     },
     habits: [],
     moods: [],
     reminders: [],
+    chats: [],
   });
 }
 
@@ -237,6 +286,8 @@ function handleLogin_(body) {
     });
   }
 
+  sheet.getRange(found.rowIndex, 12).setValue(new Date().toISOString());
+
   const userId = String(row[0]);
   return jsonOut_({
     ok: true,
@@ -247,10 +298,14 @@ function handleLogin_(body) {
       upazila: String(row[4] || 'Savar, Dhaka'),
       cumulativeBdtSaved: Number(row[5] || 0),
       prescriptionsScannedCount: Number(row[6] || 0),
+      address: String(row[8] || ''),
+      latitude: Number(row[9] || 0),
+      longitude: Number(row[10] || 0),
     },
     habits: readJsonForUser_(habitsSheet_(), userId),
     moods: readJsonForUser_(moodsSheet_(), userId),
     reminders: readJsonForUser_(remindersSheet_(), userId),
+    chats: readChatsForUser_(chatsSheet_(), userId),
   });
 }
 
@@ -270,10 +325,14 @@ function handleGetUserData_(body) {
       upazila: String(row[4] || 'Savar, Dhaka'),
       cumulativeBdtSaved: Number(row[5] || 0),
       prescriptionsScannedCount: Number(row[6] || 0),
+      address: String(row[8] || ''),
+      latitude: Number(row[9] || 0),
+      longitude: Number(row[10] || 0),
     },
     habits: readJsonForUser_(habitsSheet_(), userId),
     moods: readJsonForUser_(moodsSheet_(), userId),
     reminders: readJsonForUser_(remindersSheet_(), userId),
+    chats: readChatsForUser_(chatsSheet_(), userId),
   });
 }
 
@@ -349,5 +408,63 @@ function handleUpdateProfile_(body) {
   if (body.upazila) {
     sheet.getRange(found.rowIndex, 5).setValue(String(body.upazila));
   }
+  if (body.address !== undefined) {
+    sheet.getRange(found.rowIndex, 9).setValue(String(body.address || ''));
+  }
+  if (body.latitude !== undefined && body.longitude !== undefined) {
+    sheet
+      .getRange(found.rowIndex, 10, 1, 2)
+      .setValues([[Number(body.latitude || 0), Number(body.longitude || 0)]]);
+  }
   return jsonOut_({ ok: true });
+}
+
+function handleSyncAll_(body) {
+  const userId = String(body.userId || '').trim();
+  if (!userId) return jsonOut_({ ok: false, error: 'Missing userId' });
+
+  // Ensure user row exists (upsert if user registered offline before connecting Sheets)
+  const uSheet = usersSheet_();
+  let found = findUserRowById_(uSheet, userId);
+  const now = new Date().toISOString();
+  if (!found && body.user) {
+    uSheet.appendRow([
+      userId,
+      String(body.user.fullName || ''),
+      String(body.user.identifier || '').trim().toLowerCase(),
+      String(body.user.passwordHash || ''),
+      String(body.user.upazila || 'Savar, Dhaka'),
+      Number(body.user.cumulativeBdtSaved || 0),
+      Number(body.user.prescriptionsScannedCount || 0),
+      now,
+      String(body.user.address || ''),
+      Number(body.user.latitude || 0),
+      Number(body.user.longitude || 0),
+      now,
+    ]);
+  } else if (found && body.user) {
+    uSheet.getRange(found.rowIndex, 5, 1, 3).setValues([[
+      String(body.user.upazila || found.row[4] || 'Savar, Dhaka'),
+      Number(body.user.cumulativeBdtSaved || found.row[5] || 0),
+      Number(body.user.prescriptionsScannedCount || found.row[6] || 0),
+    ]]);
+    uSheet.getRange(found.rowIndex, 9, 1, 4).setValues([[
+      String(body.user.address || ''),
+      Number(body.user.latitude || 0),
+      Number(body.user.longitude || 0),
+      now,
+    ]]);
+  }
+
+  if (Array.isArray(body.habits)) {
+    upsertJsonForUser_(habitsSheet_(), userId, JSON.stringify(body.habits));
+  }
+  if (Array.isArray(body.moods)) {
+    upsertJsonForUser_(moodsSheet_(), userId, JSON.stringify(body.moods));
+  }
+  if (Array.isArray(body.reminders)) {
+    upsertJsonForUser_(remindersSheet_(), userId, JSON.stringify(body.reminders));
+  }
+
+  return jsonOut_({ ok: true, syncedAt: now });
 }
