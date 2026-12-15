@@ -71,7 +71,3 @@ key.properties
 **/*.p12
 dart_defines.json
 env.json
-
-# Local-only design diagrams (kept on disk, excluded from GitHub)
-docs/SHUCHONA_Schema.*
-docs/SHUCHONA_Wireframe.*
