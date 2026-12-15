@@ -5,7 +5,7 @@
 Name: Tasmia Tasnim
 Student ID: 22299255
 Assignment: SHUCHONA (সূচনা) — Women's AI Healthcare, Mental Support & Wellness App
-Date: 2026-12-02
+Date: 12/12/26
 
 ------------------------------------------------------------
 1. AI TOOLS USED (check all that apply)
@@ -35,39 +35,48 @@ Date: 2026-12-02
 Briefly describe what you used AI for and how:
 
 Used Google Gemini (Antigravity AI assistant) to plan, scaffold, debug,
-and refine the Flutter codebase, responsive Web/Android UI, and Google
-Apps Script backend for SHUCHONA (সূচনা). Also integrated the Groq API
-directly into the application for:
-1) Bilingual (Bangla & English) healthcare, symptom, and empathetic
-   mental-support chat (including strict scope guards, mood-comfort
-   follow-ups, and AI-diagnosis disclaimers).
+and refine the Flutter Android codebase and Google Apps Script backend
+for SHUCHONA (সূচনা). Also integrated the Groq API directly into the
+application for:
+1) Bilingual (Bangla & English) healthcare, symptom, daily-life advice,
+   and empathetic mental-support chat (with Tier-1 offline red-flag
+   checks, strict scope guards refusing coding/homework/emails,
+   mood-comfort follow-ups with Mood Re-Check, and mandatory
+   AI-diagnosis disclaimers).
 2) Multimodal prescription photo OCR & plain-language medicine
-   explanations paired with deterministic local DGDA/DIMS and
-   drug-drug interaction checks.
-3) Dynamic daily habit suggestions generated from each user's chat
-   history alongside local streak tracking.
+   explanations paired with deterministic local DGDA/DIMS drug checks,
+   DDI/duplicate alerts, <85% pharmacist verification gate, and local
+   voice dosage alarms.
+3) Dynamic daily habit suggestions generated from each user's recent
+   chats alongside a real calendar 2-day miss streak engine.
+4) Disease/symptom-to-department AI recommendations paired with 100%
+   free OpenStreetMap, Nominatim, Overpass, and OSRM street routing
+   (Foot & Car travel time estimates) plus a Foodpanda-style GPS/pin
+   address picker and startup address prompt.
 
-AI was also used to debug Gradle/JDK build issues, configure Vercel web
-deployment, refine female Bangla/English text-to-speech selection, design
-the app logo, and write automated unit/widget tests. All generated code
-was reviewed, tested (`flutter analyze` and `flutter test`), and verified
-in the live APK build.
+AI also assisted with per-user salted SHA-256 auth & Google Sheets sync,
+clean consumer Account UI, female Bangla/English TTS voice selection,
+Gradle/JDK release APK builds, schema/wireframe diagrams, logo design,
+and 14 automated unit/widget tests (`flutter analyze` & `flutter test`).
+All generated code was reviewed, tested, and verified in the live APK.
 
 ------------------------------------------------------------
 4. AI-ASSISTED SECTIONS
 ------------------------------------------------------------
 List specific files/sections where AI helped significantly:
 
-File: lib/core/offline_sync/gemini_ai_service.dart Section: Groq Chat, Mood-Comfort, Prescription Vision OCR & Habit Suggestion API integration
-File: lib/core/constants/clinical_prompts.dart Section: System prompts (healthcare scope guard, SHUCHONA origin story, mood-comfort prompt)
-File: lib/features/voice_chatbot/ Section: Voice/text chat UI, top Voice Aloud toggle & Mood Re-Check flow
-File: lib/features/prescribe_safe/ Section: Prescription photo analysis UI & PrescribeSafeEngine checks
-File: lib/features/habit_tracker/ Section: AI habit suggestions & 2-day miss streak calculator
-File: lib/features/mental_wellness/ Section: Mood check-in, breathing guidance & Talk with SHUCHONA flow
-File: lib/features/onboarding_consent/onboarding_screen.dart Section: Responsive Register/Login UI & Sheets connector dialog
-File: lib/core/offline_sync/google_sheets_db_service.dart & google_apps_script/Code.gs Section: Dynamic SHA-256 auth & Google Sheets database sync
-File: lib/core/tts_stt/voice_service.dart Section: Female Bangla/English TTS voice selection & sentence chunking
-File: test/widget_test.dart Section: Unit and widget tests for clinical rules, auth, streaks, and mood support
+File: lib/core/offline_sync/gemini_ai_service.dart Section: Groq Chat, Mood-Comfort, Rx Vision OCR, AI Habit Suggestions & Department Finder
+File: lib/core/constants/clinical_prompts.dart Section: System prompts (scope guard, SHUCHONA origin story, mood-comfort, Rx & dept schemas)
+File: lib/core/location/osm_service.dart & location_picker_sheet.dart Section: Free OpenStreetMap/Nominatim/OSRM routing & Foodpanda-style address picker
+File: lib/features/find_care/ Section: Interactive nearby hospitals map, symptom department search & Foot/Car ETA
+File: lib/features/voice_chatbot/ Section: Voice/text chat UI, top Female Voice Aloud toggle & Mood Re-Check flow
+File: lib/features/prescribe_safe/ Section: Prescription photo analysis UI, PrescribeSafeEngine checks & voice alarms
+File: lib/features/habit_tracker/ Section: Dynamic chat-based AI habit suggestions & 2-day miss streak calculator
+File: lib/features/mental_wellness/ Section: 5-emoji mood check-in, 7-day chart, 4-4-6 breathing SOS & Talk with SHUCHONA
+File: lib/features/account/account_screen.dart & onboarding_consent/ Section: Clean Account tab & per-user Register/Login UI
+File: lib/core/offline_sync/google_sheets_db_service.dart & google_apps_script/Code.gs Section: Salted SHA-256 auth & Google Sheets DB sync
+File: lib/core/tts_stt/voice_service.dart Section: Auto-detected Bangla/English female TTS & speech-to-text
+File: test/widget_test.dart Section: 14 unit and widget tests covering clinical safety, multi-user auth, maps, streaks & mood support
 
 ------------------------------------------------------------
 5. DECLARATION
@@ -79,7 +88,7 @@ I declare that:
 - I take full responsibility for my submission
 
 Signature: tasmia
-Date: 2026-12-02
+Date: 12/12/26
 
 ============================================================
 Save as: docs/AI_Declaration.txt
